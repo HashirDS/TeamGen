@@ -1,0 +1,17 @@
+{
+  "name": "teamx",
+  "productName": "TeamX",
+  "version": "0.1.0",
+  "description": "TeamX: a local AI growth team for Datix AI and XactGen AI. Developed by Datix AI (datixai.com)",
+  "main": "main.js",
+  "author": "Datix AI",
+  "homepage": "https://datixai.com",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/"
+  },
+  "devDependencies": {
+    "electron": "45.4.1"
+  }
+}

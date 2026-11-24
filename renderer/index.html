@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>TeamX</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body class="dark">
+
+<div id="splash">
+  <div class="splash-c">
+    <div class="tx-logo xl">T<span>X</span></div>
+    <h1>TEAMX</h1>
+    <div class="tag">Your local AI growth team</div>
+    <div class="splash-by"><img src="assets/datix-mark.png" alt=""><span>Developed by <b>Datix AI</b></span></div>
+    <div class="splash-bar"><i></i></div>
+  </div>
+</div>
+
+<div id="app">
+  <aside class="side">
+    <div class="side-brand"><div class="tx-logo">T<span>X</span></div><div><b>TeamX</b><small>AI growth team</small></div></div>
+    <nav id="nav">
+      <a data-view="home" class="on"><i>&#9673;</i>Command Center</a>
+      <a data-view="chief"><i>&#9733;</i>Chief</a>
+      <a data-view="approvals"><i>&#10003;</i>Approvals <em id="navApprovals">0</em></a>
+      <a data-view="calendar"><i>&#9636;</i>Calendar</a>
+      <a data-view="leads"><i>&#9650;</i>Leads <em id="navLeads">0</em></a>
+      <a data-view="inbox"><i>&#9993;</i>Inbox <em id="navInbox">0</em></a>
+      <a data-view="knowledge"><i>&#9776;</i>Knowledge</a>
+      <a data-view="settings"><i>&#9881;</i>Settings</a>
+    </nav>
+    <div class="spacer"></div>
+    <div class="side-foot">
+      <div id="ollamaState" class="ostate"><span class="dot"></span><span>Checking local models...</span></div>
+      <div class="by"><img src="assets/datix-mark.png" alt="">Datix AI &amp; XactGen AI</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="top">
+      <div class="ws-switch" id="wsSwitch">
+        <button data-ws="datix" class="on"><span class="ws-dot datix"></span>Datix AI</button>
+        <button data-ws="xactgen"><span class="ws-dot xactgen"></span>XactGen AI</button>
+      </div>
+      <div class="spacer"></div>
+      <div id="clock" class="muted"></div>
+      <button id="stopBtn" class="btn danger">&#9632; Stop all agents</button>
+    </header>
+    <div id="pausedBar" class="paused hidden">All agents are stopped. Nothing will be drafted or sent. <button class="btn sm" id="resumeBtn">Resume</button></div>
+    <section id="view" class="view"></section>
+  </main>
+</div>
+
+<div id="modal" class="modal hidden"><div class="modal-box" id="modalBox"></div></div>
+<div id="toast" class="toast hidden"></div>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

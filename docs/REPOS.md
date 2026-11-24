@@ -1,0 +1,49 @@
+# GitHub survey: who has built something like this (2026-11-25)
+
+About 130 repos checked with GitHub search (topics: social-media-automation, social-media-agent, ai-marketing, lead-generation, sales-agent, plus keyword searches for LinkedIn, Facebook, Instagram, TikTok, SDR and LangGraph social agents). READMEs of the 14 most relevant were read in full (summaries made locally with gpt-oss:20b, spot-checked).
+
+**Main finding: nobody has built our exact product.** No repo combines (1) several companies in one app, (2) a supervisor plus per-platform agents, (3) local models only, and (4) official APIs with approval. Most projects are single-platform, cloud-model only, and many automate logged-in browsers, which breaks LinkedIn, Meta and TikTok rules.
+
+## A. Building blocks we will use
+
+| Repo | Stars | License | Role in our app |
+|------|------:|---------|-----------------|
+| gitroomhq/postiz-app | 42.3k | AGPL-3.0 | Scheduling and publishing to all platforms |
+| chatwoot/chatwoot | 40.5k | MIT core | Inbox for Messenger and Instagram DMs |
+| cheaper-inference/OmniRoute (was diegosouzapw) | 90k | MIT | Model gateway in front of Ollama |
+| browser-use/browser-use | 122k | MIT | Public web research only |
+| langchain-ai/langgraph-supervisor-py | 1.7k | MIT | Supervisor pattern for the Chief |
+| unclecode/crawl4ai | 87.8k | Apache-2.0 | Turning prospect websites into clean text for the agents |
+| twentyhq/twenty | 61.4k | AGPL | Option if we outgrow our SQLite CRM |
+
+## B. Closest projects to ours (ideas to borrow)
+
+| Repo | Stars | What it does | Platform access | Local LLM | Approval | Borrow |
+|------|------:|--------------|-----------------|-----------|----------|--------|
+| eracle/OpenOutreach | 3.8k | Describe your product, it finds fitting people with a written reason each, writes emails | Licensed data provider, no browser, no social accounts | No | Unclear | "Reason why this lead fits" field on every lead; resumable runs |
+| ethanplusai/sellbird | 7.2k | Outreach platform on your Claude/ChatGPT plan: finds prospects, writes emails, handles replies | Mixed | No | Yes | Reply handling flow |
+| MeowAI-HK/meowus | 10 | Local agent: plans, schedules, approval, publishes | Browser profiles with manual login | Yes | Yes | Calendar plus approval screen layout |
+| zackfounder/social-media-automation-agent | 5 | LinkedIn (profile + page), X, Bluesky | Logged-in browser (against LinkedIn rules) | Yes | Yes | Content gating before posting |
+| fsferdows/OpenJarvis-Marketing-AI | 2 | Meta ads, comment replies, WhatsApp lead hand-off, Ollama | Meta Graph API + browser | Yes | Unclear | Comment to DM to lead hand-off |
+| tanzeeldevAi/reddit-lead-generation-ai-agent | 1 | Finds Reddit/Quora threads where people have the problem you solve, drafts replies | Public pages + browser posting | No | Yes | "Problem-intent" search: find posts asking for what we sell |
+| emcie-co/parlant | 18.3k | Rule-following customer agents | Channel adapters | Any provider | Yes | Written guidelines the Chief enforces on every reply |
+| darkzOGx/youtube-automation-agent | 5.4k | Runs a YouTube channel end to end | Official YouTube API (OAuth) | No | Yes | Full content pipeline with approval; YouTube later |
+| getopenpost/openpost | 1k | Write, design, edit video, schedule | Mixed | Optional | Yes | All-in-one content studio idea |
+| SamurAIGPT/postiz-cheap | 1.4k | Postiz-like scheduler with AI writer | Third-party service (MuAPI) | No | Preview | Draft preview UX |
+| Katzca/AutoSocial | 1.5k | Local TikTok/Instagram/YouTube posting dashboard | Playwright on logged-in accounts | Unclear | Unclear | Upload queue design (not its access method) |
+| Agentfy-io/Agentfy | 615 | Multi-agent microservices for social tasks | Unclear | No | Unclear | MCP-based routing between agents |
+| sergebulaev/linkedin-skills, instagram-skills | 6.2k / 0.9k | Writing skills for posts, hooks, carousels | n/a | n/a | n/a | Prompt patterns for our writer agents |
+
+## C. Avoid
+
+- Scrapers of logged-in LinkedIn/Instagram/TikTok data (joeyism/linkedin_scraper, kiryano/Scout, social-media-scraping lists): break platform terms, risk our accounts.
+- Tools built on Unipile or similar unofficial LinkedIn access (AgentSDR's LinkedIn part).
+- "Money printer" style mass video bots (MoneyPrinterV2/Turbo): spammy output, hurts brand.
+
+## D. What we take from all this
+
+1. Lead card = person + source + "why they fit" + suggested next step (OpenOutreach).
+2. Problem-intent listening: search public posts for people asking for what we sell (reddit lead agent); add Reddit and Quora as a later channel since their APIs allow it.
+3. Written rules the Chief checks on every outgoing text (Parlant).
+4. Calendar plus approval queue as the centre of the app (Meowus, OpenPost, Postiz).
+5. Keep official APIs only; that is our main difference and keeps both company accounts safe.
