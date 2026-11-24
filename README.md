@@ -1,10 +1,28 @@
 # TeamX
 
-**Version 0.1.0** (see [Changelog](#changelog)). Repository: https://github.com/datixai/teamx
+**Version 0.2.0** (see [Changelog](#changelog)). Repository: https://github.com/datixai/teamx
 
 A Windows desktop app that runs a team of local AI agents working as the strategic growth team for two companies, **Datix AI** and **XactGen**. Their one job: find clients, engage them on social media, schedule posts and keep every lead tracked. All thinking runs on local models (Ollama on the office GPU), routed through OmniRoute.
 
-Status: **Phase 0 done, Phase 1 started: the app interface is built** (demo data, Chief chat and AI drafting run on the local models; no social accounts connected yet). Research: [docs/RESEARCH.md](docs/RESEARCH.md), GitHub survey: [docs/REPOS.md](docs/REPOS.md), company profiles: [docs/companies](docs/companies).
+Status: **Phase 1 core done: the agent engine runs on the local models.** The Chief plans, workers act through tools, the Chief reviews, you approve. No social accounts connected yet (Phase 2), so approved items are scheduled inside TeamX only.
+
+## How the agent engine works
+
+```
+Run the team (button, or automatic every N hours)
+  1. Chief PLANS: reads live state (inbox, leads, approvals, calendar, team memory) and picks 2-5 tasks, one per worker
+  2. Workers ACT: each runs a tool loop (max 7 steps, JSON tool calls) with only its own tools and platforms
+       search_knowledge, remember, list_inbox, draft_reply, draft_post, list_leads, draft_outreach, add_lead, update_lead, finish
+  3. Chief REVIEWS every draft: hard rules in code (no long dashes, no prices, no contact details, no unprovable claims,
+       length limits, call to action) -> one rewrite if needed -> model review -> Pending (for you) or Blocked
+  4. You DECIDE in Approvals: approve (schedules post / marks reply answered / moves lead to Contacted), edit, improve, reject
+       Rejections are saved to team memory so the next plan avoids them
+```
+
+- Code: `engine/engine.js` (Chief and workers), `engine/rules.js` (hard rules), `engine/llm.js` (Ollama client, one GPU queue), `engine/knowledge.js` (Archivist index), `engine/db.js` (one JSON file per company, saved after every step), `engine/companies.js` (profiles).
+- Guard rails in code, not just prompts: agents can only use their own tools and platforms; leads can only be added from a real inbox message; LinkedIn outreach is always Level 0; Stop all agents aborts the running model call.
+- Archivist: indexes allowed folders read-only (text, code, Markdown, HTML, CSV and more), embeddings with `nomic-embed-text`, incremental (unchanged files are not embedded again).
+- Why Node instead of a Python LangGraph sidecar: same pattern (supervisor, tools, saved state, human approval pause) without shipping a second runtime; LangGraph can still be added later if needed. Research: [docs/RESEARCH.md](docs/RESEARCH.md), GitHub survey: [docs/REPOS.md](docs/REPOS.md), company profiles: [docs/companies](docs/companies).
 
 ## Run it
 
@@ -89,7 +107,7 @@ The Chief can never raise a level; only we can, in Settings.
 | Part | Choice | Why |
 |------|--------|-----|
 | Desktop shell | Electron, reusing patterns from our XAI Desktop app | Proven Ollama, MCP and approval code we already own |
-| Agent engine | Python sidecar with **LangGraph** (supervisor graph) | Explicit control, state saved after every step, easy to audit |
+| Agent engine | Built-in Node engine (`engine/`), LangGraph-style supervisor, tools, saved state, approval pause | Explicit control, state saved after every step, nothing extra to install |
 | Model gateway | **OmniRoute** at `http://localhost:20128/v1` with Ollama as the provider | One OpenAI-compatible endpoint, per-agent routing, fallback and usage stats |
 | Local models | Ollama: gpt-oss:20b, qwen2.5-coder:14b, qwen3-coder:30b, gemma3:12b, qwen2.5vl:7b, qwen3-embedding:4b | Already installed on this PC, free, private |
 | Social posting | Postiz (self-hosted, Docker) + direct Graph API calls where Postiz lacks a feature | Open source, MCP ready |
@@ -136,6 +154,17 @@ All development and runtime use the local models. Claude plans and reviews; bulk
 Developed by Datix AI.
 
 ## Changelog
+
+### 0.2.0 (2026-11-25)
+- Agent engine: Chief plans from live state, 5 workers act through permission-checked tools, Chief reviews every draft, human approval
+- Hard rules in code for every draft; one automatic rewrite; blocked drafts shown in red with the reason
+- Archivist knowledge index (read-only, incremental, local embeddings) and knowledge search screen; team memory with lessons from rejections
+- All screens now use live data per company (saved in `%APPDATA%\TeamX\data`); demo data marked and removable in Settings
+- "Run the team" with an optional goal, live agent status, run history, automatic runs every 2-24 hours (off by default)
+- Workers use Ollama native tool calling (gpt-oss was returning empty replies in forced JSON mode); JSON-in-text fallback for models without tool support
+- Every platform with unread messages always gets its own agent in the plan (enforced in code)
+- Tested live on this PC: a full run with 5 agents takes about 45-60 seconds on gpt-oss:20b; all new messages got reviewed reply drafts
+- 9 automated tests, including a full scripted run
 
 ### 0.1.0 (2026-11-25)
 - First app interface (Electron, Datex style): Command Center, Chief chat, Approvals, Calendar, Leads, Inbox, Knowledge, Settings, Stop all agents

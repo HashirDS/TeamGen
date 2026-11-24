@@ -17,10 +17,10 @@ test('demo data loads and has both workspaces', () => {
 });
 
 test('no long dashes in app text and docs', () => {
-  const files = ['README.md', 'CLAUDE.md', 'main.js', 'preload.js', 'renderer/index.html', 'renderer/app.js', 'renderer/styles.css', 'renderer/data.js', 'docs/RESEARCH.md', 'docs/REPOS.md'];
+  const files = ['README.md', 'CLAUDE.md', 'main.js', 'preload.js', 'renderer/index.html', 'renderer/app.js', 'renderer/styles.css', 'renderer/data.js', 'docs/RESEARCH.md', 'docs/REPOS.md', 'engine/engine.js', 'engine/rules.js', 'engine/knowledge.js', 'engine/companies.js', 'engine/llm.js', 'engine/db.js'];
   for (const f of files) {
     const txt = fs.readFileSync(path.join(root, f), 'utf8');
-    assert.ok(!/[–—]/.test(txt), f + ' contains a long dash');
+    assert.ok(!/[\u2013\u2014]/.test(txt), f + ' contains a long dash');
   }
 });
 

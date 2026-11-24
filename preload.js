@@ -10,5 +10,6 @@ const call = async (ch, ...a) => {
 
 contextBridge.exposeInMainWorld('teamx', {
   call,
-  onChunk: fn => ipcRenderer.on('ai:chunk', (_e, d) => fn(d))
+  onChunk: fn => ipcRenderer.on('ai:chunk', (_e, d) => fn(d)),
+  onEvent: fn => ipcRenderer.on('engine:event', (_e, d) => fn(d))
 });

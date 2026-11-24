@@ -3,10 +3,18 @@
 const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const vm = require('vm');
+const llm = require('./engine/llm');
+const { DB } = require('./engine/db');
+const { Knowledge } = require('./engine/knowledge');
+const { Engine } = require('./engine/engine');
+const COMPANIES = require('./engine/companies');
 
 const APP_DIR = __dirname;
 if (process.env.TEAMX_USERDATA) app.setPath('userData', process.env.TEAMX_USERDATA);
-const STORE_FILE = () => path.join(app.getPath('userData'), 'teamx-store.json');
+const UD = () => app.getPath('userData');
+const STORE_FILE = () => path.join(UD(), 'teamx-store.json');
+const WS = ['datix', 'xactgen'];
 
 const DEFAULTS = {
   settings: {
@@ -14,17 +22,19 @@ const DEFAULTS = {
     theme: 'dark',
     models: {
       chief: 'gpt-oss:20b', archivist: 'qwen2.5-coder:14b', linkedin: 'gpt-oss:20b',
-      facebook: 'gpt-oss:20b', social: 'gemma3:12b', leads: 'qwen2.5-coder:14b'
+      facebook: 'gpt-oss:20b', social: 'gpt-oss:20b', leads: 'qwen2.5-coder:14b'
     },
+    embedModel: 'nomic-embed-text',
     autonomy: { posts: 1, commentReplies: 1, dmReplies: 1, linkedinOutreach: 0 },
+    autoRunHours: 0,
     folders: []
   },
   paused: false,
   workspace: 'datix'
 };
 let store = JSON.parse(JSON.stringify(DEFAULTS));
-let win = null;
-const streams = new Map(); // id -> AbortController
+let win = null, db = null, knowledge = null, engine = null;
+const streams = new Map();
 
 function loadStore() {
   try {
@@ -33,35 +43,82 @@ function loadStore() {
       models: { ...DEFAULTS.settings.models, ...((s.settings || {}).models || {}) },
       autonomy: { ...DEFAULTS.settings.autonomy, ...((s.settings || {}).autonomy || {}) } } };
   } catch { store = JSON.parse(JSON.stringify(DEFAULTS)); }
-  // LinkedIn personal outreach is always Level 0 (LinkedIn forbids automation of profiles).
-  store.settings.autonomy.linkedinOutreach = 0;
+  store.settings.autonomy.linkedinOutreach = 0; // LinkedIn forbids automation of personal profiles
 }
 function saveStore() {
-  fs.mkdirSync(path.dirname(STORE_FILE()), { recursive: true });
+  fs.mkdirSync(UD(), { recursive: true });
   fs.writeFileSync(STORE_FILE(), JSON.stringify(store, null, 2));
+}
+const send = (ch, data) => { if (win && !win.isDestroyed()) win.webContents.send(ch, data); };
+
+function startEngine() {
+  db = new DB(path.join(UD(), 'data'));
+  const box = { window: {} };
+  try { vm.runInNewContext(fs.readFileSync(path.join(APP_DIR, 'renderer', 'data.js'), 'utf8'), box); } catch {}
+  for (const ws of WS) db.seed(ws, box.window.DEMO || {});
+  knowledge = new Knowledge(path.join(UD(), 'knowledge.json'), input => llm.embed({ url: store.settings.ollamaUrl, model: store.settings.embedModel, input }));
+  engine = new Engine({ db, knowledge, chat: llm.chat, companies: COMPANIES, settings: () => store.settings, paused: () => store.paused });
+  engine.on('status', e => send('engine:event', { type: 'status', ...e }));
+  engine.on('changed', ws => send('engine:event', { type: 'changed', ws }));
+  // Optional auto runs: every N hours per company, one at a time.
+  setInterval(() => {
+    const h = +store.settings.autoRunHours;
+    if (!h || store.paused || engine.busy) return;
+    for (const ws of WS) {
+      const last = db.get(ws).runs[0];
+      if (!last || Date.now() - new Date(last.started).getTime() > h * 3600e3) { engine.runCycle(ws).catch(() => {}); return; }
+    }
+  }, 5 * 60e3);
 }
 
 const handle = (ch, fn) => ipcMain.handle(ch, async (_e, ...a) => {
   try { return { ok: true, data: await fn(...a) }; } catch (err) { return { ok: false, error: err.message }; }
 });
 
-handle('store:get', () => store);
+handle('store:get', () => ({ ...store, companies: COMPANIES }));
 handle('store:set', patch => {
   store = { ...store, ...patch, settings: { ...store.settings, ...((patch && patch.settings) || {}) } };
   store.settings.autonomy.linkedinOutreach = 0;
+  delete store.companies;
   saveStore();
-  if (patch && 'paused' in patch) for (const c of streams.values()) c.abort();
-  return store;
+  if (patch && patch.paused) { llm.abortAll(); for (const c of streams.values()) c.abort(); }
+  return { ...store, companies: COMPANIES };
 });
+
+handle('data:get', ws => ({ ...db.get(ws), status: (engine.status[ws] || {}), busy: engine.busy, knowledge: knowledge.stats() }));
+handle('data:clearDemo', ws => { db.clearDemo(ws); return true; });
+handle('team:run', (ws, goal) => {
+  if (store.paused) throw new Error('All agents are stopped. Press Resume first.');
+  if (engine.busy) throw new Error('The team is already working.');
+  engine.runCycle(ws, goal).catch(() => {});
+  return true;
+});
+handle('approval:decide', (ws, id, action, text) => { engine.decide(ws, id, action, text); return true; });
+handle('draft:human', (ws, draft) => {
+  const id = engine.addDraft(ws, { ...draft, agent: draft.agent || 'chief' });
+  db.update(ws, d => {
+    const a = d.approvals.find(x => x.id === id); a.status = 'Pending'; a.review = 'Written by you';
+    const m = draft.messageId && d.inbox.find(x => x.id === draft.messageId); if (m) { m.status = 'Drafted'; m.draft = a.text; }
+  });
+  engine.emit('changed', ws);
+  return id;
+});
+handle('knowledge:index', async () => {
+  if (!store.settings.folders.length) throw new Error('Allow at least one folder first.');
+  const r = await knowledge.index(store.settings.folders, p => send('engine:event', { type: 'index', ...p }));
+  for (const ws of WS) engine.activity(ws, 'archivist', `Indexed ${r.files} files (${r.newChunks} new passages).`);
+  return r;
+});
+handle('knowledge:search', q => knowledge.search(q, 5));
 
 handle('ollama:status', async () => {
   const r = await fetch(store.settings.ollamaUrl + '/api/tags', { signal: AbortSignal.timeout(4000) });
   if (!r.ok) throw new Error('Ollama answered ' + r.status);
   const j = await r.json();
-  return (j.models || []).map(m => m.name).filter(n => !/embed/i.test(n)).sort();
+  return (j.models || []).map(m => m.name).sort();
 });
 
-// Streams a local model reply chunk by chunk to the window.
+// Chief chat: streams a reply chunk by chunk to the window.
 handle('ai:chat', async ({ id, model, messages }) => {
   if (store.paused) throw new Error('All agents are stopped. Press Resume to continue.');
   const ctrl = new AbortController();
@@ -70,7 +127,7 @@ handle('ai:chat', async ({ id, model, messages }) => {
   try {
     const r = await fetch(store.settings.ollamaUrl + '/api/chat', {
       method: 'POST', signal: ctrl.signal, headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, messages, stream: true, keep_alive: '5m' })
+      body: JSON.stringify({ model, messages, stream: true, keep_alive: '10m' })
     });
     if (!r.ok) throw new Error('Model error ' + r.status + ': ' + (await r.text()).slice(0, 200));
     const dec = new TextDecoder();
@@ -81,9 +138,8 @@ handle('ai:chat', async ({ id, model, messages }) => {
       while ((i = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
         if (!line) continue;
-        const j = JSON.parse(line);
-        const t = (j.message && j.message.content) || '';
-        if (t) { full += t; win && win.webContents.send('ai:chunk', { id, text: t }); }
+        const t = (JSON.parse(line).message || {}).content || '';
+        if (t) { full += t; send('ai:chunk', { id, text: t }); }
       }
     }
   } catch (err) {
@@ -97,7 +153,6 @@ handle('folder:pick', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
   return r.canceled ? null : r.filePaths[0];
 });
-handle('open:external', url => { if (/^https:\/\//.test(url)) shell.openExternal(url); return true; });
 
 function createWindow() {
   win = new BrowserWindow({
@@ -114,24 +169,28 @@ function createWindow() {
 }
 
 // Developer check: TEAMX_SHOT=<folder> saves a screenshot of every view and quits.
+// TEAMX_RUN=<goal> also runs the team once for Datix AI first and prints the result.
 function selfShot() {
   const wc = win.webContents;
-  wc.on('console-message', (_e, level, msg) => { if (level >= 2) console.log('[renderer]', msg); });
+  wc.on('console-message', e => { if (e.level === 'error') console.log('[renderer]', e.message); });
   wc.once('did-finish-load', async () => {
     const wait = ms => new Promise(r => setTimeout(r, ms));
     await wait(2600);
-    if (process.env.TEAMX_AITEST) {
-      await wc.executeJavaScript(`window.__teamx.go('chief'); window.__teamx.send(${JSON.stringify(process.env.TEAMX_AITEST)})`);
-      console.log('AI reply:', String(await wc.executeJavaScript('window.__teamx.lastReply()')).slice(0, 600));
+    if (process.env.TEAMX_RUN) {
+      const run = await engine.runCycle('datix', process.env.TEAMX_RUN);
+      console.log('RUN', JSON.stringify(run, null, 1).slice(0, 3000));
+      const d = db.get('datix');
+      console.log('NEW DRAFTS', JSON.stringify(d.approvals.filter(a => !a.demo).map(a => ({ kind: a.kind, platform: a.platform, status: a.status, review: a.review, text: a.text.slice(0, 300) })), null, 1));
+      await wait(800);
     }
     for (const v of ['home', 'chief', 'approvals', 'calendar', 'leads', 'inbox', 'knowledge', 'settings']) {
       await wc.executeJavaScript(`window.__teamx.go('${v}')`);
-      await wait(500);
+      await wait(600);
       fs.writeFileSync(path.join(process.env.TEAMX_SHOT, v + '.png'), (await wc.capturePage()).toPNG());
     }
     app.quit();
   });
 }
 
-app.whenReady().then(() => { loadStore(); createWindow(); });
+app.whenReady().then(() => { loadStore(); startEngine(); createWindow(); });
 app.on('window-all-closed', () => app.quit());
