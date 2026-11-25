@@ -1,6 +1,6 @@
 // TeamX main process. Developed by Datix AI (datixai.com).
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const vm = require('vm');
@@ -8,6 +8,7 @@ const llm = require('./engine/llm');
 const { DB } = require('./engine/db');
 const { Knowledge } = require('./engine/knowledge');
 const { Engine } = require('./engine/engine');
+const { Audit } = require('./engine/audit');
 const COMPANIES = require('./engine/companies');
 
 const APP_DIR = __dirname;
@@ -29,6 +30,8 @@ const DEFAULTS = {
     embedModel: 'nomic-embed-text',
     autonomy: { posts: 1, commentReplies: 1, dmReplies: 1, linkedinOutreach: 0 },
     autoRunHours: 0,
+    // OpenAI-compatible model gateway (OmniRoute). Off by default: TeamX then talks to Ollama directly.
+    gateway: { enabled: false, url: 'http://localhost:20128/v1', routes: {}, keyEnc: '' },
     keywords: {
       datix: 'computer vision, machine learning engineer, ai developer, raspberry pi, esp32, iot, embedded, llm, chatbot, object detection',
       xactgen: 'website developer, mobile app, data analysis, generative ai, chatbot, excel automation, thesis'
@@ -39,7 +42,7 @@ const DEFAULTS = {
   workspace: 'datix'
 };
 let store = JSON.parse(JSON.stringify(DEFAULTS));
-let win = null, db = null, knowledge = null, engine = null;
+let win = null, db = null, knowledge = null, engine = null, audit = null;
 const streams = new Map();
 
 function loadStore() {
@@ -48,6 +51,7 @@ function loadStore() {
     store = { ...DEFAULTS, ...s, settings: { ...DEFAULTS.settings, ...(s.settings || {}),
       models: { ...DEFAULTS.settings.models, ...((s.settings || {}).models || {}) },
       keywords: { ...DEFAULTS.settings.keywords, ...((s.settings || {}).keywords || {}) },
+      gateway: { ...DEFAULTS.settings.gateway, ...((s.settings || {}).gateway || {}) },
       autonomy: { ...DEFAULTS.settings.autonomy, ...((s.settings || {}).autonomy || {}) } } };
   } catch { store = JSON.parse(JSON.stringify(DEFAULTS)); }
   store.settings.autonomy.linkedinOutreach = 0; // LinkedIn forbids automation of personal profiles
@@ -56,10 +60,18 @@ function saveStore() {
   fs.mkdirSync(UD(), { recursive: true });
   fs.writeFileSync(STORE_FILE(), JSON.stringify(store, null, 2));
 }
+// The gateway API key is stored encrypted with Windows DPAPI (Electron safeStorage), never in plain text.
+function gatewayConf() {
+  const g = store.settings.gateway || {};
+  let key = '';
+  try { if (g.keyEnc && safeStorage.isEncryptionAvailable()) key = safeStorage.decryptString(Buffer.from(g.keyEnc, 'base64')); } catch {}
+  return { enabled: !!g.enabled, url: g.url, routes: g.routes || {}, key };
+}
 const send = (ch, data) => { if (win && !win.isDestroyed()) win.webContents.send(ch, data); };
 
 function startEngine() {
   db = new DB(path.join(UD(), 'data'));
+  audit = new Audit(path.join(UD(), 'audit'));
   const box = { window: {} };
   try { vm.runInNewContext(fs.readFileSync(path.join(APP_DIR, 'renderer', 'data.js'), 'utf8'), box); } catch {}
   for (const ws of WS) db.seed(ws, box.window.DEMO || {});
@@ -67,7 +79,10 @@ function startEngine() {
   // Short list of real projects: the only past work agents may mention.
   let portfolio = '';
   try { portfolio = fs.readFileSync(path.join(COMPANY_DOCS(), 'portfolio.md'), 'utf8').split(/\r?\n/).filter(l => l.startsWith('- ')).map(l => l.replace(/\*\*/g, '')).join('\n').slice(0, 3500); } catch {}
-  engine = new Engine({ db, knowledge, chat: llm.chat, companies: COMPANIES, portfolio, settings: () => store.settings, paused: () => store.paused });
+  // Writing playbooks adapted from awesome-omni-skills (MIT), see docs/playbooks.
+  const playbooks = {};
+  for (const k of ['posts', 'outreach', 'replies']) { try { playbooks[k] = fs.readFileSync(path.join(APP_DIR, 'docs', 'playbooks', k + '.md'), 'utf8').split(/\r?\n/).filter(l => !/^Adapted from/.test(l)).join('\n').trim(); } catch {} }
+  engine = new Engine({ db, knowledge, chat: llm.chat, companies: COMPANIES, portfolio, playbooks, gateway: gatewayConf, audit, settings: () => store.settings, paused: () => store.paused });
   engine.on('status', e => send('engine:event', { type: 'status', ...e }));
   engine.on('changed', ws => send('engine:event', { type: 'changed', ws }));
   // Keep the company docs and portfolio indexed (quick: only changed files are embedded again).
@@ -87,14 +102,18 @@ const handle = (ch, fn) => ipcMain.handle(ch, async (_e, ...a) => {
   try { return { ok: true, data: await fn(...a) }; } catch (err) { return { ok: false, error: err.message }; }
 });
 
-handle('store:get', () => ({ ...store, companies: COMPANIES }));
+const publicStore = () => ({ ...store, settings: { ...store.settings, gateway: { ...store.settings.gateway, keyEnc: undefined, hasKey: !!store.settings.gateway.keyEnc } }, companies: COMPANIES });
+handle('store:get', () => publicStore());
 handle('store:set', patch => {
+  const keepKey = store.settings.gateway && store.settings.gateway.keyEnc;
   store = { ...store, ...patch, settings: { ...store.settings, ...((patch && patch.settings) || {}) } };
+  if (store.settings.gateway) { delete store.settings.gateway.hasKey; store.settings.gateway.keyEnc = keepKey || ''; }
   store.settings.autonomy.linkedinOutreach = 0;
   delete store.companies;
   saveStore();
+  if (patch && 'paused' in patch && audit) for (const w of WS) audit.append(w, 'you', patch.paused ? 'stop.all' : 'resume', {});
   if (patch && patch.paused) { llm.abortAll(); for (const c of streams.values()) c.abort(); }
-  return { ...store, companies: COMPANIES };
+  return publicStore();
 });
 
 handle('data:get', ws => ({ ...db.get(ws), status: (engine.status[ws] || {}), busy: engine.busy, knowledge: knowledge.stats() }));
@@ -118,6 +137,11 @@ handle('proposal:draft', (ws, payload) => {
   if (store.paused) throw new Error('All agents are stopped. Press Resume first.');
   return engine.draftProposal(ws, payload);
 });
+handle('draft:translate', (ws, id, lang) => {
+  if (!['Urdu', 'Arabic'].includes(lang)) throw new Error('Only Urdu and Arabic are set up');
+  if (store.paused) throw new Error('All agents are stopped. Press Resume first.');
+  return engine.translateDraft(ws, id, lang);
+});
 handle('approval:decide', (ws, id, action, text) => { engine.decide(ws, id, action, text); return true; });
 handle('draft:human', (ws, draft) => {
   const id = engine.addDraft(ws, { ...draft, agent: draft.agent || 'chief' });
@@ -135,6 +159,21 @@ handle('knowledge:index', async () => {
 });
 handle('knowledge:search', q => knowledge.search(q, 5));
 
+handle('gateway:setKey', key => {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows encryption is not available on this PC');
+  const g = { ...store.settings.gateway, keyEnc: key ? safeStorage.encryptString(String(key)).toString('base64') : '' };
+  store.settings.gateway = g; saveStore(); return { ...store, companies: COMPANIES };
+});
+handle('gateway:test', async () => {
+  const g = gatewayConf();
+  const r = await fetch(g.url.replace(/\/+$/, '') + '/models', { headers: g.key ? { Authorization: 'Bearer ' + g.key } : {}, signal: AbortSignal.timeout(6000) });
+  if (!r.ok) throw new Error('Gateway answered ' + r.status);
+  const j = await r.json();
+  const names = (j.data || []).map(x => x.id);
+  const reply = await llm.chat({ url: store.settings.ollamaUrl, model: store.settings.models.chief, messages: [{ role: 'user', content: 'Reply with the single word OK.' }], gateway: { ...g, enabled: true } });
+  return { models: names.slice(0, 50), count: names.length, reply: String(reply).slice(0, 40) };
+});
+handle('audit:get', ws => ({ entries: audit.read(ws, 300), check: audit.verify(ws) }));
 handle('ollama:status', async () => {
   const r = await fetch(store.settings.ollamaUrl + '/api/tags', { signal: AbortSignal.timeout(4000) });
   if (!r.ok) throw new Error('Ollama answered ' + r.status);
@@ -215,7 +254,7 @@ function selfShot() {
       const p = await engine.draftProposal('datix', { platform: 'Upwork', url: '', text: process.env.TEAMX_SCOUT });
       console.log('PROPOSAL', p.status, p.review, '\n', p.text);
     }
-    for (const v of ['home', 'prospects', 'proposals', 'chief', 'approvals', 'calendar', 'leads', 'inbox', 'knowledge', 'settings']) {
+    for (const v of (process.env.TEAMX_VIEWS || 'home,prospects,proposals,chief,approvals,calendar,leads,inbox,knowledge,audit,settings').split(',')) {
       await wc.executeJavaScript(`window.__teamx.go('${v}')`);
       await wait(600);
       fs.writeFileSync(path.join(process.env.TEAMX_SHOT, v + '.png'), (await wc.capturePage()).toPNG());

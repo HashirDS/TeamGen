@@ -75,7 +75,7 @@ V.home = () => {
     const task = working ? st[working].task : p.id === 'kashif' ? `${d.knowledge.files} files known, ${d.leads.filter(l => l.stage === 'New').length} new leads` : p.id === 'ashir' ? (n => `${n} prospect${n === 1 ? '' : 's'} waiting`)((d.prospects || []).filter(x => x.status === 'New').length) : 'Waiting for the next meeting';
     const cls = paused ? 'stop' : working ? 'working' : 'idle';
     return `<div class="seat ${p.seat} ${cls}" data-person="${p.id}">
-      <div class="bubble">${esc(task.length > 90 ? task.slice(0, 88) + '...' : task)}</div>
+      <div class="bubble">${esc(task.length > 90 ? task.slice(0, 88) + '...' : task)}${working ? '<span class="typing"><i></i><i></i><i></i></span>' : ''}</div>
       <div class="chair"><div class="pav" style="--c:${p.color}">${p.name[0]}<i class="ring"></i></div></div>
       <div class="plate"><b>${p.name}</b><small>${esc(p.title)}</small>
         <span class="hats">${p.hats.map(h => `<em>${esc(AGENTS[h].name)}</em>`).join('')}</span>
@@ -95,6 +95,7 @@ V.home = () => {
   <div class="grid2">
     <div class="card cab-card"><div class="cabinet ${d.busy ? 'live' : ''}">
       <div class="table"><div class="table-top"><img src="${LOGOS[state.ws]}" alt=""><span>${esc(co().name)}</span></div></div>
+      <svg class="links"></svg>
       ${PEOPLE.map(seat).join('')}
     </div></div>
     <div class="card"><h3>Meeting minutes</h3><div class="feed">${d.activity.slice(0, 60).map(a => `<div class="it">${av(a.agent, 26)}<div><p>${esc(a.text)}</p><small>${esc(who(a.agent))} · ${esc(ago(a))}</small></div></div>`).join('') || '<div class="empty">No activity yet</div>'}</div></div>
@@ -147,7 +148,7 @@ V.approvals = () => {
     ${a.review ? `<div class="review ${a.status === 'Blocked' ? 'bad' : ''}">${esc(a.review)}</div>` : ''}
     ${a.status === 'Review' ? '<div class="review">Chief is reviewing this draft...</div>' : ''}
     <div class="text">${esc(a.text)}</div>
-    <div class="acts"><button class="btn ok sm" data-act="approve" ${a.status === 'Review' ? 'disabled' : ''}>${a.level === 0 ? 'Copy and mark sent' : 'Approve'}</button><button class="btn sm" data-act="edit">Edit</button><button class="btn ai sm" data-act="improve">Improve with AI</button><div class="spacer"></div><button class="btn danger sm" data-act="reject">Reject</button></div>
+    <div class="acts"><button class="btn ok sm" data-act="approve" ${a.status === 'Review' ? 'disabled' : ''}>${a.level === 0 ? 'Copy and mark sent' : 'Approve'}</button><button class="btn sm" data-act="edit">Edit</button><button class="btn ai sm" data-act="improve">Improve with AI</button><button class="btn sm" data-act="tr-ur">Urdu</button><button class="btn sm" data-act="tr-ar">Arabic</button><div class="spacer"></div><button class="btn danger sm" data-act="reject">Reject</button></div>
   </div></div>`).join('') || '<div class="empty">All clear. Nothing is waiting for approval. Press Run the team on the Command Center.</div>'}</div>`;
 };
 
@@ -182,6 +183,18 @@ V.inbox = () => {
     <div class="acts"><button class="btn ai" id="draftReply">Draft with AI</button><button class="btn ok" id="queueReply" ${sel.status !== 'New' ? 'disabled' : ''}>Send to Approvals</button><div class="spacer"></div><span class="muted">Status: ${esc(sel.status)}</span></div></div></div>` : '<div class="empty">Select a message</div>'}</div></div>`;
 };
 
+V.audit = () => {
+  const a = state.audit || { entries: [], check: { ok: true, count: 0 } };
+  const label = { 'run.start': 'Meeting started', 'run.end': 'Meeting ended', plan: 'Plan', tool: 'Tool used', draft: 'Draft written', review: 'Review', decision: 'Your decision', 'stop.all': 'Stopped all agents', resume: 'Resumed' };
+  const who = x => x === 'you' ? 'You' : x === 'chief' ? 'Ahmed' : (personOf(x) || {}).name || x;
+  const sum = e => { const d = e.data || {}; return e.type === 'tool' ? `${d.tool}: ${String(d.result || '').slice(0, 140)}` : e.type === 'plan' ? d.summary : e.type === 'draft' ? `${d.kind} for ${d.platform}: ${String(d.text || '').slice(0, 120)}` : e.type === 'review' ? `${d.status}: ${d.note || ''}` : e.type === 'decision' ? `${d.action} ${d.id}` : e.type === 'run.end' ? (d.error ? 'Error: ' + d.error : (d.tasks || []).length + ' tasks done') : (d.goal || ''); };
+  return `<div class="vh"><div><h2>Audit log</h2><p>Every plan, tool call, draft, review and decision, written once and never changed. Each line carries a fingerprint (SHA-256) of the line before it, so any edit or deletion is detected.</p></div><div class="spacer"></div><button class="btn" id="auditVerify">Verify chain</button></div>
+  <div class="audit-state ${a.check.ok ? 'ok' : 'bad'}">${a.check.ok ? `Chain intact: ${a.check.count} entries checked` : `Chain broken at entry ${a.check.brokenAt}: ${esc(a.check.reason)}`}</div>
+  <table class="tbl"><thead><tr><th>#</th><th>When</th><th>Who</th><th>What</th><th>Details</th><th>Fingerprint</th></tr></thead><tbody>
+  ${a.entries.map(e => `<tr><td class="muted">${e.seq}</td><td class="muted">${esc(ago(e))}</td><td>${esc(who(e.actor))}</td><td><span class="tag">${esc(label[e.type] || e.type)}</span></td><td>${esc(sum(e))}</td><td class="muted mono">${e.hash.slice(0, 10)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Nothing logged yet. Start a meeting.</td></tr>'}
+  </tbody></table>`;
+};
+
 V.knowledge = () => {
   const f = state.store.settings.folders, k = D().knowledge, ix = state.indexing;
   return `<div class="vh">${av('archivist')}<div><h2>Knowledge</h2><p>The Archivist only reads folders you allow here. It never edits, deletes or uploads files.</p></div><div class="spacer"></div><button class="btn" id="addFolder">+ Allow a folder</button><button class="btn primary" id="indexBtn" ${ix || !f.length ? 'disabled' : ''}>${ix ? `Indexing ${ix.done || 0}/${ix.total || '?'}...` : 'Index now'}</button></div>
@@ -204,6 +217,11 @@ V.settings = () => {
       ${Object.keys(AGENTS).map(k => `<div class="row2"><label>${AGENTS[k].name}<small>${AGENTS[k].role}</small></label><select data-model="${k}">${opts(s.models[k], chatM)}</select></div>`).join('')}
       <div class="row2"><label>Embedding model<small>Used by the Archivist for the knowledge index</small></label><select id="embedSel">${opts(s.embedModel, embM)}</select></div>
       <p class="muted">Tip: one GPU loads one big model at a time. Using the same model for most agents makes runs faster.</p>
+      <h3 style="margin-top:18px">Model gateway (OmniRoute)</h3>
+      <div class="row2"><label>Use a gateway<small>Agents call an OpenAI-compatible gateway instead of Ollama directly (routing, fallback, usage stats)</small></label><select id="gwOn"><option value="0" ${!(s.gateway || {}).enabled ? 'selected' : ''}>Off</option><option value="1" ${(s.gateway || {}).enabled ? 'selected' : ''}>On</option></select></div>
+      <div class="row2"><label>Gateway address<small>OmniRoute default: http://localhost:20128/v1</small></label><input id="gwUrl" value="${esc((s.gateway || {}).url || '')}" style="width:240px"></div>
+      <div class="row2"><label>API key<small>${(s.gateway || {}).hasKey ? 'Saved, encrypted by Windows' : 'None saved'}</small></label><input id="gwKey" type="password" placeholder="Paste to save" style="width:160px"><button class="btn sm" id="gwKeySave">Save</button></div>
+      <div class="row2"><label>Check the connection<small id="gwState">Not tested</small></label><button class="btn sm" id="gwTest">Test gateway</button></div>
     </div>
     <div class="card"><h3>Autonomy levels</h3>
       ${lv('posts', 'Posts', 'Scheduled page posts on all platforms')}
@@ -241,8 +259,19 @@ function render() {
   document.body.className = state.store.settings.theme;
   counts();
   const log = $('#chatLog'); if (log) log.scrollTop = log.scrollHeight;
+  drawLinks();
 }
-async function go(v) { state.view = v; await load(); render(); }
+// Cabinet: draw a glowing line from Ahmed to every member who is working (idea from pixel-agents).
+function drawLinks() {
+  const cab = document.querySelector('.cabinet'), svg = cab && cab.querySelector('svg.links');
+  if (!svg) return;
+  const box = cab.getBoundingClientRect(), c = el => { const r = el.getBoundingClientRect(); return [r.left - box.left + r.width / 2, r.top - box.top + r.height / 2]; };
+  const head = cab.querySelector('.seat.head .pav');
+  svg.setAttribute('viewBox', `0 0 ${box.width} ${box.height}`);
+  svg.innerHTML = [...cab.querySelectorAll('.seat.working:not(.head) .pav')].map(el => { const [x1, y1] = c(head), [x2, y2] = c(el); return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`; }).join('');
+}
+window.addEventListener('resize', drawLinks);
+async function go(v) { state.view = v; await load(); if (v === 'audit') state.audit = await api.call('audit:get', state.ws); render(); }
 window.__teamx = { go, lastReply: () => { const m = state.chat[state.ws]; return m.length ? m[m.length - 1].content : ''; }, send: t => chiefSend(t) };
 
 async function save(patch) { state.store = await api.call('store:set', patch); }
@@ -317,6 +346,9 @@ document.addEventListener('click', async e => {
     case 'kSearch': { const q = $('#kq').value.trim(); if (!q) return; $('#kRes').innerHTML = '<p class="muted">Searching...</p>';
       try { const r = await api.call('knowledge:search', q); $('#kRes').innerHTML = r.map(h => `<div class="text" style="margin-bottom:8px"><small class="muted">${esc(h.file)} · ${h.score}</small><br>${esc(h.text.slice(0, 400))}</div>`).join('') || '<p class="muted">Nothing indexed yet.</p>'; }
       catch (err) { $('#kRes').innerHTML = `<p class="muted">${esc(err.message)}</p>`; } return; }
+    case 'auditVerify': state.audit = await api.call('audit:get', state.ws); toast(state.audit.check.ok ? 'Audit chain intact' : 'Audit chain broken'); return render();
+    case 'gwKeySave': { const k = $('#gwKey').value.trim(); state.store = await api.call('gateway:setKey', k); toast(k ? 'Key saved (encrypted)' : 'Key removed'); return render(); }
+    case 'gwTest': { $('#gwState').textContent = 'Testing...'; try { const r = await api.call('gateway:test'); $('#gwState').textContent = `Connected: ${r.count} models, test reply "${r.reply}"`; } catch (err) { $('#gwState').textContent = 'Failed: ' + err.message; } return; }
     case 'clearDemo': await api.call('data:clearDemo', state.ws); toast('Demo data removed'); await load(); return render();
     case 'draftReply': return draftReply(t);
     case 'queueReply': { const m = D().inbox.find(x => x.id === state.inboxSel); const txt = $('#replyBox').value.trim(); if (!m || !txt) return toast('Write or draft a reply first');
@@ -332,6 +364,7 @@ document.addEventListener('keydown', e => {
 document.addEventListener('change', async e => {
   const t = e.target;
   if (t.dataset.model) { await save({ settings: { models: { ...state.store.settings.models, [t.dataset.model]: t.value } } }); toast('Model saved'); }
+  if (t.id === 'gwOn' || t.id === 'gwUrl') { await save({ settings: { gateway: { ...state.store.settings.gateway, enabled: $('#gwOn').value === '1', url: $('#gwUrl').value.trim() } } }); toast('Gateway settings saved'); }
   if (t.id === 'embedSel') { await save({ settings: { embedModel: t.value } }); toast('Embedding model saved. Index again to use it.'); }
   if (t.id === 'autoRun') { await save({ settings: { autoRunHours: +t.value } }); toast(+t.value ? 'Automatic runs on' : 'Automatic runs off'); }
   if (t.id === 'ollamaUrl') { await save({ settings: { ollamaUrl: t.value.trim() } }); checkOllama(); }
@@ -351,6 +384,11 @@ async function approvalAction(id, act, btn) {
   }
   if (act === 'reject') { await api.call('approval:decide', state.ws, id, 'reject'); toast('Rejected. The team will remember this.'); await load(); return render(); }
   if (act === 'edit') { const txt = box.querySelector('.text'); if (txt) { txt.outerHTML = `<textarea>${esc(a.text)}</textarea>`; box.querySelector('textarea').focus(); } return; }
+  if (act === 'tr-ur' || act === 'tr-ar') {
+    btn.disabled = true; btn.textContent = 'Translating...';
+    try { await api.call('draft:translate', state.ws, id, act === 'tr-ur' ? 'Urdu' : 'Arabic'); toast('Translated copy added to Approvals'); } catch (e) { toast(e.message); }
+    await load(); return render();
+  }
   if (act === 'improve') {
     const target = box.querySelector('.text') || ta;
     const agent = a.agent in AGENTS ? a.agent : 'chief';

@@ -141,3 +141,30 @@ test('outreach, proposals and thread replies are always sent by a human', () => 
   const { engine } = setup([]);
   for (const k of ['Outreach draft', 'Proposal', 'Thread reply']) assert.strictEqual(engine.level(k, 'Email'), 0);
 });
+
+test('audit log is append-only and detects tampering', async () => {
+  const { Audit } = require('../engine/audit');
+  const dir = tmp();
+  const audit = new Audit(dir);
+  const db = new DB(tmp());
+  db.update('datix', d => { d.inbox.push({ id: 'M1', platform: 'Facebook', type: 'Comment', from: 'Sam', text: 'Need a chatbot', status: 'New' }); });
+  const chat = fakeChat([
+    [(s, l) => /Plan this run/.test(l), { summary: 's', tasks: [{ agent: 'facebook', goal: 'reply' }] }],
+    [(s, l) => /Task from the Chief/.test(l), { tool: 'draft_reply', args: { message_id: 'M1', text: 'Happy to help. What should it answer first?' } }],
+    [(s, l) => /Review this draft/.test(l), { ok: true, note: 'Good' }]
+  ]);
+  const engine = new Engine({ db, knowledge: null, chat, companies, settings: () => settings, paused: () => false, audit });
+  await engine.runCycle('datix');
+  const draft = db.get('datix').approvals[0];
+  engine.decide('datix', draft.id, 'approve');
+  const types = audit.read('datix').map(e => e.type);
+  for (const t of ['run.start', 'plan', 'tool', 'draft', 'review', 'run.end', 'decision']) assert.ok(types.includes(t), t);
+  assert.ok(audit.verify('datix').ok);
+  const f = path.join(dir, 'datix.jsonl');
+  const lines = fs.readFileSync(f, 'utf8').trim().split('\n');
+  lines[1] = lines[1].replace('"plan"', '"plan "');
+  fs.writeFileSync(f, lines.join('\n') + '\n');
+  const v = new Audit(dir).verify('datix');
+  assert.strictEqual(v.ok, false);
+  assert.strictEqual(v.brokenAt, 2);
+});

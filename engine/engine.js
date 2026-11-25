@@ -51,6 +51,12 @@ class Engine extends EventEmitter {
   constructor(deps) { super(); this.sources = require('./sources'); Object.assign(this, deps); this.busy = false; this.status = {}; }
 
   url() { return this.settings().ollamaUrl; }
+  // Append-only audit trail (engine/audit.js). Long values are trimmed; nothing here is ever rewritten.
+  log(ws, actor, type, data) {
+    if (!this.audit) return;
+    const trim = v => typeof v === 'string' ? v.slice(0, 600) : v && typeof v === 'object' ? JSON.parse(JSON.stringify(v, (k, x) => typeof x === 'string' ? x.slice(0, 600) : x)) : v;
+    try { this.audit.append(ws, actor, type, trim(data)); } catch {}
+  }
   model(agent) { return this.settings().models[agent]; }
   checkPaused() { if (this.paused()) throw new Error('Stopped'); }
 
@@ -68,12 +74,24 @@ class Engine extends EventEmitter {
     const c = this.companies[ws];
     return `You are ${AGENTS[agent].person}, the ${AGENTS[agent].name} in TeamX, the AI growth team of ${c.name} (${c.site}). Your job: ${AGENTS[agent].job}.
 Company: ${c.profile}
-Rules: Never use em dash or en dash characters. Never mention prices, discounts, contracts or client names. Never invent facts, numbers, people or results. Facebook and Instagram DMs only go to people who wrote first. LinkedIn personal messages are only drafted. Posts follow: real problem, what we build, result or pattern, call to action "${c.cta}". Write in clear, warm, professional English.`;
+Rules: Never use em dash or en dash characters. Never mention prices, discounts, contracts or client names. Never invent facts, numbers, people or results. Facebook and Instagram DMs only go to people who wrote first. LinkedIn personal messages are only drafted. Posts follow: real problem, what we build, result or pattern, call to action "${c.cta}". Write in clear, warm, professional English.${this.playbookFor(agent)}`;
+  }
+
+  // Writing playbooks (docs/playbooks) each agent follows.
+  playbookFor(agent) {
+    const p = this.playbooks || {};
+    const map = { linkedin: ['posts', 'outreach', 'replies'], facebook: ['posts', 'replies'], social: ['posts', 'replies'], scout: ['outreach', 'replies'], leads: ['replies'] };
+    const txt = (map[agent] || []).map(k => p[k]).filter(Boolean).join('\n\n');
+    return txt ? '\n\nFollow these playbooks:\n' + txt : '';
+  }
+  playbookForKind(kind) {
+    const p = this.playbooks || {};
+    return (kind === 'Post' ? p.posts : kind === 'Outreach draft' ? p.outreach : p.replies) || '';
   }
 
   async ask(ws, agent, messages, json, tools) {
     this.checkPaused();
-    return this.chat({ url: this.url(), model: this.model(agent), messages: [{ role: 'system', content: this.system(ws, agent) }, ...messages], json, tools });
+    return this.chat({ url: this.url(), model: this.model(agent), messages: [{ role: 'system', content: this.system(ws, agent) }, ...messages], json, tools, gateway: this.gateway ? this.gateway() : null });
   }
 
   context(ws) {
@@ -99,10 +117,12 @@ Rules: Never use em dash or en dash characters. Never mention prices, discounts,
     this.busy = true;
     const run = { id: this.db.id('R'), started: new Date().toISOString(), goal: goal || '', tasks: [], summary: '' };
     const drafts = [];
+    this.log(ws, 'chief', 'run.start', { run: run.id, goal: run.goal });
     try {
       this.setStatus(ws, 'chief', 'working', 'Planning the run');
       const plan = await this.plan(ws, goal);
       run.summary = plan.summary;
+      this.log(ws, 'chief', 'plan', { run: run.id, summary: plan.summary, tasks: plan.tasks });
       this.activity(ws, 'chief', 'Plan: ' + plan.summary);
       for (const t of plan.tasks) {
         this.checkPaused();
@@ -117,6 +137,7 @@ Rules: Never use em dash or en dash characters. Never mention prices, discounts,
       this.activity(ws, 'chief', err.message === 'Stopped' ? 'Run stopped by you.' : 'Run failed: ' + err.message);
     } finally {
       run.finished = new Date().toISOString();
+      this.log(ws, 'chief', 'run.end', { run: run.id, error: run.error || null, tasks: run.tasks.map(t => ({ agent: t.agent, result: t.result })) });
       this.db.update(ws, d => { d.runs.unshift(run); d.runs.length = Math.min(d.runs.length, 50); });
       for (const a of Object.keys(AGENTS)) this.setStatus(ws, a, 'idle', '');
       this.busy = false;
@@ -184,6 +205,7 @@ Call finish when done.` }];
         result = await this.tool(ws, agent, tool, args, drafts);
       } catch (err) { if (err.message === 'Stopped') throw err; result = 'Error: ' + err.message; }
       steps.push({ tool, result: String(result).slice(0, 200) });
+      this.log(ws, agent, 'tool', { tool, args, result: String(result) });
       // Same call repeated: nudge the agent to move on.
       const repeat = steps.length >= 2 && steps[steps.length - 2].tool === tool && steps[steps.length - 2].result === steps[steps.length - 1].result;
       const nudge = repeat ? '\nYou already did this. Take the next action now (for example draft_reply or draft_post), or finish.' : '';
@@ -317,6 +339,7 @@ Call finish when done.` }];
     if (this.busy) throw new Error('The team is already working. Wait for this run to finish.');
     this.busy = true;
     const run = { id: this.db.id('R'), started: new Date().toISOString(), goal, tasks: [], summary: `${AGENTS[agent].name}: ${goal}` };
+    this.log(ws, agent, 'run.start', { run: run.id, goal });
     const drafts = [];
     try {
       const r = await this.work(ws, agent, goal, drafts);
@@ -328,6 +351,7 @@ Call finish when done.` }];
       this.activity(ws, agent, err.message === 'Stopped' ? 'Stopped by you.' : 'Failed: ' + err.message);
     } finally {
       run.finished = new Date().toISOString();
+      this.log(ws, 'chief', 'run.end', { run: run.id, error: run.error || null, tasks: run.tasks.map(t => ({ agent: t.agent, result: t.result })) });
       this.db.update(ws, d => { d.runs.unshift(run); d.runs.length = Math.min(d.runs.length, 50); });
       for (const a of Object.keys(AGENTS)) this.setStatus(ws, a, 'idle', '');
       this.busy = false;
@@ -346,6 +370,8 @@ Call finish when done.` }];
     const out = await this.ask(ws, 'scout', [{ role: 'user', content:
 `${isJob ? `Write a short proposal for this ${platform} job post` : `Write a short, genuinely helpful reply to this ${platform} post. Answer the question first; mention ${this.companies[ws].name} only once at the end, softly`}.
 Rules: under 180 words; open with their problem, not with us; show we understood it in one or two specific sentences; propose a clear first step${isJob ? ' (a quick call or a small first milestone)' : ''}; no prices; no long dashes; plain text, no Markdown.
+Follow this playbook:
+${this.playbooks && this.playbooks.replies || ''}
 TRUTH RULE: you may only mention past work that appears in OUR PROJECTS below, described as it is written there. Never say we already built exactly what they ask for unless that project is in the list. If nothing matches closely, mention the closest real project and say what carries over (for example "we have shipped YOLO detection on Raspberry Pi in FIRO").
 OUR PROJECTS:
 ${this.portfolio || this.companies[ws].profile}
@@ -375,6 +401,7 @@ Reply with the final text only.` }]);
     const text = rules.fixText(draft.text);
     if (!text) throw new Error('Empty text');
     this.db.update(ws, d => d.approvals.unshift({ id, ...draft, text, status: 'Review', level: this.level(draft.kind, draft.platform), at: new Date().toISOString() }));
+    this.log(ws, draft.agent, 'draft', { id, kind: draft.kind, platform: draft.platform, title: draft.title, text });
     this.emit('changed', ws);
     return id;
   }
@@ -394,6 +421,8 @@ Reply with the final text only.` }]);
 `Review this draft before a human sees it. ${a.platform} ${a.kind}: "${a.title}".
 Check: true to our company profile, no invented facts or results, right tone, clear call to action for posts, short.
 Facts and numbers stated in the company profile above are verified and public, so they may be used.
+Also check the draft follows this playbook:
+${this.playbookForKind(a.kind)}
 Most important: every claim about past work or experience ("we built", "we delivered", "a similar solution", "for a client") must match a project in OUR PROJECTS below, for the same kind of problem. Saying we built "a similar" system when no listed project does that is an invented claim. If a claim is not in the list, set ok to false and remove or correct it in improved_text.
 OUR PROJECTS:
 ${this.portfolio || '(see company profile)'}
@@ -417,7 +446,22 @@ Return JSON: {"ok": true or false, "note": "one short sentence for the owner", "
       }
     }
     this.db.update(ws, d => { const x = d.approvals.find(y => y.id === id); x.text = text; x.status = problems.length ? 'Blocked' : 'Pending'; x.review = note; });
+    this.log(ws, 'chief', 'review', { id, status: problems.length ? 'Blocked' : 'Pending', note, text });
     this.activity(ws, 'chief', `${problems.length ? 'Blocked' : 'Reviewed'} "${a.title}" (${a.platform}). ${note}`);
+  }
+
+  // Local translation of a draft (Urdu or Arabic). Adds a new draft; the English one stays as it is.
+  async translateDraft(ws, id, lang) {
+    const a = this.db.get(ws).approvals.find(x => x.id === id);
+    if (!a) throw new Error('Draft not found');
+    const agent = a.agent in AGENTS ? a.agent : 'chief';
+    const out = await this.ask(ws, agent, [{ role: 'user', content: `Translate this ${a.platform} ${a.kind.toLowerCase()} into natural, warm ${lang}${lang === 'Urdu' ? ' (Urdu script, for readers in Pakistan)' : ' (Modern Standard Arabic)'}. Keep names of products, companies and websites in English letters. Keep the meaning exactly; add and remove nothing. Reply with the translation only.\n\n${a.text}` }]);
+    if (!String(out).trim()) throw new Error('The model returned no translation');
+    const nid = this.addDraft(ws, { agent, kind: a.kind, platform: a.platform, title: `${a.title} (${lang})`, text: out, lang, translatedFrom: a.id });
+    this.db.update(ws, d => { const x = d.approvals.find(y => y.id === nid); x.status = 'Pending'; x.review = `Translated to ${lang} on this PC by the local model. Ask a native speaker to check it before sending.`; });
+    this.log(ws, agent, 'translate', { from: a.id, to: nid, lang });
+    this.emit('changed', ws);
+    return nid;
   }
 
   /* ---------- human decisions ---------- */
@@ -450,6 +494,7 @@ Return JSON: {"ok": true or false, "note": "one short sentence for the owner", "
         msg = '';
       }
     });
+    this.log(ws, 'you', 'decision', { id, action, text: text != null ? String(text) : undefined });
     if (msg) this.activity(ws, 'chief', msg);
     this.emit('changed', ws);
   }

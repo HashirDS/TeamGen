@@ -62,3 +62,11 @@ Mostly forks of coding-agent tools. Useful for TeamX:
 | translateJS (fork) | Automatic page translation | Possible Urdu / Arabic post versions later |
 
 Avoid: social-auto-upload (uploads to TikTok and others by automating a logged-in browser, against platform terms), wacli and WaCalls (unofficial WhatsApp clients, account ban risk), system_prompts_leaks, OBLITERATUS (removes model safety), openclaw-billing-proxy and CLIProxyAPI (route around provider billing and terms), OmniGlyph (cuts cloud Claude costs; TeamX runs on local models, so no gain).
+
+### What was set up in TeamX 0.4.0 from this list
+- **awesome-omni-skills** -> `docs/playbooks/` (outreach, posts, replies). Rewritten for our rules, MIT notice kept in `docs/playbooks/LICENSE-awesome-omni-skills.txt`. Each agent gets the playbooks for its job; Ahmed reviews each draft against the matching playbook.
+- **OmniRoute** -> Settings, Model gateway. Any OpenAI-compatible gateway (OmniRoute at http://localhost:20128/v1); tool calling translated to the OpenAI format; API key encrypted with Windows DPAPI. Tested against Ollama's own /v1 endpoint. OmniRoute itself is not installed yet.
+- **ESAA** -> `engine/audit.js` and the Audit log screen: append-only JSONL per company, each line hash-chained to the one before, Verify button finds any edit.
+- **pixel-agents** -> cabinet animation: working members bob and show typing dots, a moving line links Ahmed to whoever he assigned.
+- **translateJS** -> idea only. It translates pages through outside services, so TeamX translates drafts to Urdu or Arabic with the local model instead (private, free).
+- **awesome-llm-apps** (ai_email_gtm_outreach_agent, ai_email_gtm_reachout_agent): ideas noted: a separate research step that collects 2 to 4 real facts from the prospect's site before writing, and a writing style choice. Not taken: guessing personal email addresses (privacy and anti-spam risk).

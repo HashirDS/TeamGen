@@ -13,12 +13,12 @@ function queued(fn) {
 // Abort every running or waiting call (Stop all agents).
 function abortAll() { for (const c of controllers) c.abort(); controllers.clear(); }
 
-async function post(url, body, timeoutMs) {
+async function post(url, body, timeoutMs, headers = {}) {
   const ctrl = new AbortController();
   controllers.add(ctrl);
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const r = await fetch(url, { method: 'POST', signal: ctrl.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const r = await fetch(url, { method: 'POST', signal: ctrl.signal, headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
     if (!r.ok) throw new Error('Model error ' + r.status + ': ' + (await r.text()).slice(0, 200));
     return await r.json();
   } catch (err) {
@@ -30,7 +30,8 @@ async function post(url, body, timeoutMs) {
 // Chat with a model. json=true asks Ollama for a JSON object and parses it.
 // With tools: uses Ollama native tool calling and returns { tool, args, thought, native: true },
 // or falls back to a JSON object written in the reply text.
-function chat({ url, model, messages, json = false, tools = null, timeoutMs = 240000 }) {
+function chat({ url, model, messages, json = false, tools = null, timeoutMs = 240000, gateway = null }) {
+  if (gateway && gateway.enabled && gateway.url) return gatewayChat({ gateway, model, messages, json, tools, timeoutMs });
   if (tools) {
     return queued(async () => {
       const body = { model, messages, tools, stream: false, keep_alive: '10m', options: { temperature: 0.3 } };
@@ -69,6 +70,36 @@ function chat({ url, model, messages, json = false, tools = null, timeoutMs = 24
     if (!json) return text;
     try { return parseJson(text); }
     catch (err) { if (!text && j.message && j.message.thinking) return parseJson(j.message.thinking); throw err; }
+  });
+}
+
+// OpenAI-compatible gateway (OmniRoute, or Ollama's own /v1). Model names can be mapped to gateway routes.
+function gatewayChat({ gateway, model, messages, json, tools, timeoutMs }) {
+  return queued(async () => {
+    const route = (gateway.routes && gateway.routes[model]) || model;
+    let lastId = null, n = 0;
+    const msgs = messages.map(m => {
+      if (m.role === 'assistant' && m.tool_calls) {
+        const calls = m.tool_calls.map(c => ({ id: (lastId = 'call_' + (++n)), type: 'function', function: { name: c.function.name, arguments: JSON.stringify(c.function.arguments || {}) } }));
+        return { role: 'assistant', content: m.content || '', tool_calls: calls };
+      }
+      if (m.role === 'tool') return { role: 'tool', tool_call_id: lastId || 'call_0', content: m.content };
+      return { role: m.role, content: m.content };
+    });
+    const body = { model: route, messages: msgs, temperature: json || tools ? 0.3 : 0.7 };
+    if (tools) body.tools = tools;
+    const headers = gateway.key ? { Authorization: 'Bearer ' + gateway.key } : {};
+    const j = await post(gateway.url.replace(/\/+$/, '') + '/chat/completions', body, timeoutMs, headers);
+    const m = ((j.choices || [])[0] || {}).message || {};
+    const call = (m.tool_calls || [])[0];
+    if (tools && call && call.function) {
+      let args = call.function.arguments || {};
+      if (typeof args === 'string') { try { args = JSON.parse(args); } catch { args = {}; } }
+      return { tool: call.function.name, args, thought: (m.content || '').slice(0, 300), native: true };
+    }
+    const text = m.content || m.reasoning_content || '';
+    if (tools) { try { return parseJson(text); } catch { return { tool: 'finish', args: { summary: text.slice(0, 300) }, thought: '' }; } }
+    return json ? parseJson(text) : text;
   });
 }
 

@@ -1,6 +1,6 @@
 # TeamX
 
-**Version 0.3.0** (see [Changelog](#changelog)). Repository: https://github.com/datixai/teamx
+**Version 0.4.0** (see [Changelog](#changelog)). Repository: https://github.com/datixai/teamx
 
 A Windows desktop app that runs a team of local AI agents working as the strategic growth team for two companies, **Datix AI** and **XactGen**. Their one job: find clients, engage them on social media, schedule posts and keep every lead tracked. All thinking runs on local models (Ollama on the office GPU), routed through OmniRoute.
 
@@ -154,6 +154,15 @@ All development and runtime use the local models. Claude plans and reviews; bulk
 Developed by Datix AI.
 
 ## Changelog
+
+### 0.4.0 (2026-11-25)
+- Writing playbooks (docs/playbooks: outreach, posts, replies) adapted from awesome-omni-skills (MIT); every agent follows the ones for its job and Ahmed reviews drafts against them
+- Model gateway: Settings can route all agent calls through an OpenAI-compatible gateway such as OmniRoute (tool calls converted, API key encrypted by Windows, Test button)
+- Audit log (ESAA idea): append-only, hash-chained log of every plan, tool call, draft, review, decision and stop; new Audit log screen with Verify
+- Cabinet animation (pixel-agents idea): working members bob, show typing dots, and a moving line links Ahmed to whoever he assigned
+- Urdu and Arabic: one click translates any draft with the local model into a new draft for approval
+- Notes from awesome-llm-apps outreach agents in docs/REPOS.md
+- 12 automated tests
 
 ### 0.3.0 (2026-11-25)
 - The cabinet: Command Center redesigned as a round table with five members: Ahmed (Chief), Ashir (business development: Scout and LinkedIn), Asar (Facebook), Seher (Instagram and TikTok), Kashif (knowledge and CRM); agents speak as these members
