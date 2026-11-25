@@ -10,8 +10,19 @@ const AGENTS = {
   linkedin: { name: 'LinkedIn Agent', role: 'Company page, research, outreach drafts', color: '#0a66c2', init: 'in' },
   facebook: { name: 'Facebook Agent', role: 'Page posts, comments, Messenger', color: '#1877f2', init: 'fb' },
   social: { name: 'Insta + TikTok Agent', role: 'Reels, captions, comments, DMs', color: '#dd2a7b', init: 'IG' },
-  leads: { name: 'Lead Desk', role: 'CRM, scoring, follow-ups', color: '#16a34a', init: 'LD' }
+  leads: { name: 'Lead Desk', role: 'CRM, scoring, follow-ups', color: '#16a34a', init: 'LD' },
+  scout: { name: 'Scout', role: 'Finds prospects in job posts and forums', color: '#f59e0b', init: 'SC' }
 };
+// The cabinet: five members around the table, each wearing one or more agent hats.
+const PEOPLE = [
+  { id: 'ahmed', name: 'Ahmed', title: 'Chief', hats: ['chief'], color: '#a855f7', seat: 'head', view: 'chief' },
+  { id: 'ashir', name: 'Ashir', title: 'Business development', hats: ['scout', 'linkedin'], color: '#f59e0b', seat: 'left-top', view: 'prospects' },
+  { id: 'asar', name: 'Asar', title: 'Facebook', hats: ['facebook'], color: '#1877f2', seat: 'right-top', view: 'inbox' },
+  { id: 'seher', name: 'Seher', title: 'Instagram and TikTok', hats: ['social'], color: '#dd2a7b', seat: 'left-bottom', view: 'calendar' },
+  { id: 'kashif', name: 'Kashif', title: 'Knowledge and CRM', hats: ['archivist', 'leads'], color: '#16a34a', seat: 'right-bottom', view: 'leads' }
+];
+const personOf = k => PEOPLE.find(p => p.hats.includes(k)) || PEOPLE[0];
+const LOGOS = { datix: 'assets/datix-logo.png', xactgen: 'assets/xactgen-mark.png' };
 const RULES = 'Rules: never use the em dash or en dash characters. Never mention prices, contracts or client names. Never invent facts or results. LinkedIn personal profiles are never automated: you only draft text for a human to send. Facebook and Instagram DMs only go to people who messaged us first.';
 
 const state = { view: 'home', ws: 'datix', store: null, data: null, models: [], leadFilter: 'All', inboxSel: null, chat: { datix: [], xactgen: [] }, busy: false, indexing: null };
@@ -29,7 +40,8 @@ function ago(x) {
   return Math.floor(s / 86400) + 'd ago';
 }
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.remove('hidden'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add('hidden'), 3000); }
-function av(k, sz) { const a = AGENTS[k] || AGENTS.chief; return `<div class="av" style="background:${a.color}${sz ? ';width:' + sz + 'px;height:' + sz + 'px;font-size:' + Math.round(sz / 2.6) + 'px' : ''}">${a.init}</div>`; }
+function av(k, sz) { const p = personOf(k); return `<div class="av" title="${p.name}" style="background:${p.color}${sz ? ';width:' + sz + 'px;height:' + sz + 'px;font-size:' + Math.round(sz / 2.4) + 'px' : ''}">${p.name[0]}</div>`; }
+const who = k => `${personOf(k).name} (${(AGENTS[k] || AGENTS.chief).name})`;
 function pf(p) { return `<span class="pf ${esc(p)}">${esc(p)}</span>`; }
 const demoTag = x => x.demo ? '<span class="tag">demo</span>' : '';
 
@@ -58,31 +70,64 @@ V.home = () => {
   const d = D(), paused = state.store.paused, st = d.status || {};
   const appr = d.approvals.filter(open);
   const lastRun = d.runs[0];
-  const card = (k, extra) => {
-    const s = st[k] || {};
-    const [cls, label] = paused ? ['stop', 'Stopped'] : s.state === 'working' ? ['working', 'Working'] : ['idle', 'Idle'];
-    const task = s.task || (k === 'archivist' ? `${d.knowledge.files} files indexed` : k === 'leads' ? `${d.leads.filter(l => l.stage === 'New').length} new leads` : 'Waiting for the next run');
-    return `<div class="agent ${extra || ''}" data-agent="${k}">
-      <div class="status ${cls}"><span class="dot"></span>${label}</div>
-      <div class="head">${av(k)}<div><div class="name">${AGENTS[k].name}</div><div class="role">${AGENTS[k].role}</div></div></div>
-      <div class="task">${esc(task)}</div>
-      <div class="meta"><span class="tag">${esc(state.store.settings.models[k])}</span><span class="tag">${k === 'chief' ? 'Final reviewer' : k === 'linkedin' ? 'Drafts only for profiles' : 'Official APIs'}</span></div>
+  const seat = p => {
+    const working = p.hats.find(h => (st[h] || {}).state === 'working');
+    const task = working ? st[working].task : p.id === 'kashif' ? `${d.knowledge.files} files known, ${d.leads.filter(l => l.stage === 'New').length} new leads` : p.id === 'ashir' ? (n => `${n} prospect${n === 1 ? '' : 's'} waiting`)((d.prospects || []).filter(x => x.status === 'New').length) : 'Waiting for the next meeting';
+    const cls = paused ? 'stop' : working ? 'working' : 'idle';
+    return `<div class="seat ${p.seat} ${cls}" data-person="${p.id}">
+      <div class="bubble">${esc(task.length > 90 ? task.slice(0, 88) + '...' : task)}</div>
+      <div class="chair"><div class="pav" style="--c:${p.color}">${p.name[0]}<i class="ring"></i></div></div>
+      <div class="plate"><b>${p.name}</b><small>${esc(p.title)}</small>
+        <span class="hats">${p.hats.map(h => `<em>${esc(AGENTS[h].name)}</em>`).join('')}</span>
+        <span class="pst"><span class="dot"></span>${paused ? 'Stopped' : working ? 'Working' : 'Idle'}${p.id === 'ahmed' ? ' · ' + esc(state.store.settings.models.chief) : ''}</span></div>
     </div>`;
   };
   return `
-  <div class="hero ${state.ws}"><div class="tx-logo xl" style="width:64px;height:64px;font-size:26px;border-radius:16px">T<span>X</span></div>
-    <div style="flex:1"><h2>${esc(co().name)} growth team</h2><p>6 local agents. The Chief plans, the team works, the Chief reviews, you approve. Nothing is sent without you.</p></div>
-    <div class="run-box"><input id="goalIn" placeholder="Optional goal, e.g. focus on dashboard clients" ${d.busy ? 'disabled' : ''}><button class="btn ${d.busy ? '' : 'primary'}" id="runBtn" ${d.busy || paused ? 'disabled' : ''}>${d.busy ? 'Team is working...' : '&#9654; Run the team'}</button></div></div>
+  <div class="hero ${state.ws}"><div class="co-logo"><img src="${LOGOS[state.ws]}" alt="${esc(co().name)}"></div>
+    <div style="flex:1"><h2>${esc(co().name)} growth cabinet</h2><p>Ahmed chairs the table. The team works, Ahmed reviews, you approve. Nothing is sent without you.</p></div>
+    <div class="run-box"><input id="goalIn" placeholder="Agenda for this meeting (optional)" ${d.busy ? 'disabled' : ''}><button class="btn ${d.busy ? '' : 'primary'}" id="runBtn" ${d.busy || paused ? 'disabled' : ''}>${d.busy ? 'Cabinet in session...' : '&#9654; Start meeting'}</button></div></div>
   <div class="kpis">
     <div class="kpi"><small>Leads in pipeline</small><b>${d.leads.filter(l => !['Won', 'Lost'].includes(l.stage)).length}</b><span class="trend">${d.leads.filter(l => l.stage === 'New').length} new</span></div>
     <div class="kpi"><small>Waiting for your approval</small><b>${appr.length}</b><span class="trend">${appr.filter(a => a.status === 'Blocked').length} blocked by rules</span></div>
-    <div class="kpi"><small>Posts in calendar</small><b>${d.posts.filter(p => p.status !== 'Rejected').length}</b><span class="trend">${d.posts.filter(p => p.status === 'Scheduled').length} approved</span></div>
-    <div class="kpi"><small>Last run</small><b style="font-size:15px;margin-top:8px">${lastRun ? esc(ago({ at: lastRun.started })) : 'Never'}</b><span class="trend">${lastRun ? esc((lastRun.error ? 'Error: ' + lastRun.error : lastRun.summary).slice(0, 60)) : 'Press Run the team'}</span></div>
+    <div class="kpi"><small>Prospects found</small><b>${(d.prospects || []).filter(x => x.status !== 'Dismissed').length}</b><span class="trend">${(d.prospects || []).filter(x => x.status === 'Briefed').length} briefed</span></div>
+    <div class="kpi"><small>Last meeting</small><b style="font-size:15px;margin-top:8px">${lastRun ? esc(ago({ at: lastRun.started })) : 'Never'}</b><span class="trend">${lastRun ? esc((lastRun.error ? 'Error: ' + lastRun.error : lastRun.summary).slice(0, 60)) : 'Press Start meeting'}</span></div>
   </div>
   <div class="grid2">
-    <div class="card"><h3>The team</h3><div class="agents">${card('chief', 'chief')}${['archivist', 'linkedin', 'facebook', 'social', 'leads'].map(k => card(k)).join('')}</div></div>
-    <div class="card"><h3>Live activity</h3><div class="feed">${d.activity.slice(0, 60).map(a => `<div class="it">${av(a.agent, 26)}<div><p>${esc(a.text)}</p><small>${AGENTS[a.agent] ? AGENTS[a.agent].name : ''} · ${esc(ago(a))}</small></div></div>`).join('') || '<div class="empty">No activity yet</div>'}</div></div>
+    <div class="card cab-card"><div class="cabinet ${d.busy ? 'live' : ''}">
+      <div class="table"><div class="table-top"><img src="${LOGOS[state.ws]}" alt=""><span>${esc(co().name)}</span></div></div>
+      ${PEOPLE.map(seat).join('')}
+    </div></div>
+    <div class="card"><h3>Meeting minutes</h3><div class="feed">${d.activity.slice(0, 60).map(a => `<div class="it">${av(a.agent, 26)}<div><p>${esc(a.text)}</p><small>${esc(who(a.agent))} · ${esc(ago(a))}</small></div></div>`).join('') || '<div class="empty">No activity yet</div>'}</div></div>
   </div>`;
+};
+
+V.prospects = () => {
+  const list = (D().prospects || []).filter(p => p.status !== 'Dismissed');
+  const credit = { hn: 'via Hacker News', remotive: 'via Remotive', remoteok: 'via Remote OK', arbeitnow: 'via Arbeitnow' };
+  return `<div class="vh">${av('scout')}<div><h2>Prospects</h2><p>Ashir searches public job boards and Hacker News, reads public company sites, and writes a brief plus a note that you send yourself.</p></div><div class="spacer"></div>
+    <input id="kwIn" style="width:320px" value="${esc((state.store.settings.keywords || {})[state.ws] || '')}" title="Search words for this company"><button class="btn primary" id="findBtn" ${D().busy || state.store.paused ? 'disabled' : ''}>${D().busy ? 'Working...' : 'Find prospects'}</button></div>
+  <table class="tbl"><thead><tr><th>Prospect</th><th>Source</th><th>What they posted</th><th>Brief</th><th>Fit</th><th>Status</th><th></th></tr></thead><tbody>
+  ${list.map(p => `<tr><td><b>${esc(p.org || '-')}</b><br><span class="muted">${esc(p.title)}</span></td>
+    <td><span class="tag">${esc(credit[p.source] || p.source)}</span><br><small class="muted">${esc(ago(p))}</small></td>
+    <td class="muted" style="max-width:320px">${esc((p.text || '').slice(0, 220))}${p.url ? `<br><a class="lnk" data-href="${esc(p.url)}">Open original</a>` : ''}</td>
+    <td style="max-width:300px">${esc(p.brief || '')}</td>
+    <td>${p.score != null ? `<div class="score"><i><s style="width:${p.score}%"></s></i>${p.score}</div>` : ''}</td>
+    <td><span class="stage">${esc(p.status)}</span></td>
+    <td>${p.status === 'New' ? `<button class="btn sm danger" data-dismiss="${p.id}">Dismiss</button>` : p.approvalId && p.status === 'Briefed' ? '<button class="btn sm" data-view="approvals">See note</button>' : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">No prospects yet. Press Find prospects.</td></tr>'}
+  </tbody></table>
+  <p class="muted">Sources used with their public APIs and credited: Hacker News (Algolia), Remotive, Remote OK, Arbeitnow. Reddit needs Reddit's approval; Quora, Upwork and Fiverr have no open API, so use Proposals for those.</p>`;
+};
+
+V.proposals = () => {
+  const mine = D().approvals.filter(a => (a.kind === 'Proposal' || a.kind === 'Thread reply')).slice(0, 8);
+  return `<div class="vh">${av('scout')}<div><h2>Proposals and replies</h2><p>Paste a job post from Upwork, Fiverr or Freelancer, or a Reddit, Quora or LinkedIn post. Ashir writes a proposal or a helpful reply using our real projects. You submit it yourself.</p></div></div>
+  <div class="set-grid"><div class="card"><h3>Paste the post</h3>
+    <div class="row2"><label>Where is it from?</label><select id="ppPlatform">${['Upwork', 'Fiverr', 'Freelancer', 'Reddit', 'Quora', 'LinkedIn post', 'Other'].map(x => `<option>${x}</option>`).join('')}</select></div>
+    <div class="row2"><label>Link (optional)</label><input id="ppUrl" style="width:60%" placeholder="https://..."></div>
+    <textarea id="ppText" rows="12" placeholder="Paste the full job post or question here"></textarea>
+    <div class="acts" style="margin-top:10px"><button class="btn ai" id="ppDraft">Draft with Ashir</button><span class="muted" id="ppState"></span></div></div>
+  <div class="card"><h3>Latest proposals</h3>${mine.map(a => `<div class="appr" style="margin-bottom:10px"><div class="body"><div class="title">${esc(a.title)}</div><div>${pf(a.platform)} <span class="tag">${esc(a.status)}</span></div>${a.review ? `<div class="review ${a.status === 'Blocked' ? 'bad' : ''}">${esc(a.review)}</div>` : ''}<div class="text">${esc(a.text)}</div>
+    <div class="acts"><button class="btn sm" data-copy="${a.id}">Copy</button>${open(a) ? '<button class="btn sm" data-view="approvals">Approve in Approvals</button>' : ''}</div></div></div>`).join('') || '<div class="empty">No proposals yet.</div>'}</div></div>`;
 };
 
 V.chief = () => {
@@ -98,7 +143,7 @@ V.approvals = () => {
   return `<div class="vh"><div><h2>Approvals</h2><p>Every draft passes the Chief's rules and review, then waits for you. Publishing connects in Phase 2; approving now schedules it in TeamX.</p></div></div>
   <div class="list">${list.map(a => `<div class="appr ${a.status === 'Blocked' ? 'blocked' : ''}" data-id="${a.id}">${av(a.agent)}<div class="body">
     <div class="title">${esc(a.title)} ${demoTag(a)}</div>
-    <div>${pf(a.platform)} <span class="tag">${esc(a.kind)}</span> <span class="muted">· ${AGENTS[a.agent] ? AGENTS[a.agent].name : ''} · ${esc(ago(a.at ? a : { when: a.created }))}</span> ${a.level === 0 ? '<span class="lvl">· Level 0: you send this yourself</span>' : ''}</div>
+    <div>${pf(a.platform)} <span class="tag">${esc(a.kind)}</span> <span class="muted">· ${esc(who(a.agent))} · ${esc(ago(a.at ? a : { when: a.created }))}</span> ${a.level === 0 ? '<span class="lvl">· Level 0: you send this yourself</span>' : ''}</div>
     ${a.review ? `<div class="review ${a.status === 'Blocked' ? 'bad' : ''}">${esc(a.review)}</div>` : ''}
     ${a.status === 'Review' ? '<div class="review">Chief is reviewing this draft...</div>' : ''}
     <div class="text">${esc(a.text)}</div>
@@ -143,7 +188,7 @@ V.knowledge = () => {
   <div class="set-grid"><div class="card"><h3>Allowed folders</h3>${f.map((p, i) => `<div class="folder">&#128193; <span style="flex:1">${esc(p)}</span><button class="btn sm danger" data-rmf="${i}">Remove</button></div>`).join('') || '<div class="empty">No folders yet. Suggested: C:\\Datix AI and your project folders.</div>'}
     <p class="muted">Index: ${k.files} files, ${k.chunks} passages, embeddings by ${esc(state.store.settings.embedModel)}.</p></div>
   <div class="card"><h3>Ask the knowledge base</h3><div style="display:flex;gap:8px"><input id="kq" placeholder="e.g. wildfire detection accuracy" style="flex:1"><button class="btn" id="kSearch">Search</button></div><div id="kRes" style="margin-top:12px"></div>
-    <h3 style="margin-top:18px">Team memory</h3>${D().memory.slice(-8).reverse().map(m => `<div class="row2"><label>${esc(m.text)}<small>${AGENTS[m.agent] ? AGENTS[m.agent].name : ''} · ${esc(ago(m))}</small></label></div>`).join('') || '<p class="muted">No notes yet. Agents save lessons here, and your rejections teach them.</p>'}</div></div>`;
+    <h3 style="margin-top:18px">Team memory</h3>${D().memory.slice(-8).reverse().map(m => `<div class="row2"><label>${esc(m.text)}<small>${esc(who(m.agent))} · ${esc(ago(m))}</small></label></div>`).join('') || '<p class="muted">No notes yet. Agents save lessons here, and your rejections teach them.</p>'}</div></div>`;
 };
 
 V.settings = () => {
@@ -238,11 +283,15 @@ async function runTeam(goal) {
 }
 
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-view],[data-ws],[data-agent],[data-sug],[data-act],[data-stage],[data-msg],[data-lv],[data-rmf],button');
+  const t = e.target.closest('[data-view],[data-ws],[data-agent],[data-person],[data-dismiss],[data-copy],[data-href],[data-sug],[data-act],[data-stage],[data-msg],[data-lv],[data-rmf],button');
   if (!t || t.disabled) return;
   if (t.dataset.view) return go(t.dataset.view);
   if (t.dataset.ws) { state.ws = t.dataset.ws; state.inboxSel = null; await save({ workspace: state.ws }); await load(); return render(); }
-  if (t.dataset.agent) return go(t.dataset.agent === 'chief' ? 'chief' : t.dataset.agent === 'archivist' ? 'knowledge' : t.dataset.agent === 'leads' ? 'leads' : 'approvals');
+  if (t.dataset.agent) return go('approvals');
+  if (t.dataset.person) return go(PEOPLE.find(p => p.id === t.dataset.person).view);
+  if (t.dataset.dismiss) { await api.call('prospect:dismiss', state.ws, t.dataset.dismiss); await load(); return render(); }
+  if (t.dataset.copy) { const a = D().approvals.find(x => x.id === t.dataset.copy); try { await navigator.clipboard.writeText(a.text); toast('Copied'); } catch { toast('Could not copy'); } return; }
+  if (t.dataset.href) { window.open(t.dataset.href); return; }
   if (t.dataset.sug) return chiefSend(t.dataset.sug);
   if (t.dataset.stage) { state.leadFilter = t.dataset.stage; return render(); }
   if (t.dataset.msg) { state.inboxSel = t.dataset.msg; return render(); }
@@ -252,6 +301,12 @@ document.addEventListener('click', async e => {
   switch (t.id) {
     case 'stopBtn': await save({ paused: true }); state.busy = false; toast('All agents stopped'); await load(); return render();
     case 'resumeBtn': await save({ paused: false }); toast('Agents resumed'); return render();
+    case 'findBtn': { const kw = $('#kwIn').value.trim(); await save({ settings: { keywords: { ...(state.store.settings.keywords || {}), [state.ws]: kw } } });
+      try { await api.call('prospects:find', state.ws, kw); toast('Ashir is searching. Results appear here as they come.'); } catch (err) { toast(err.message); } await load(); return render(); }
+    case 'ppDraft': { const text = $('#ppText').value.trim(); if (text.length < 30) return toast('Paste the full post first');
+      t.disabled = true; $('#ppState').textContent = ' Ashir is writing and Ahmed is reviewing...';
+      try { await api.call('proposal:draft', state.ws, { platform: $('#ppPlatform').value, url: $('#ppUrl').value.trim(), text }); toast('Proposal ready'); $('#ppText').value = ''; } catch (err) { toast(err.message); }
+      t.disabled = false; await load(); return render(); }
     case 'runBtn': return runTeam($('#goalIn').value.trim());
     case 'planWeek': return runTeam('Draft this week\'s posts: about 3 posts per platform, spread over the week, each from a different real project or service.');
     case 'chatSend': if (state.busy) { state.busy = false; return render(); } { const v = $('#chatIn').value; $('#chatIn').value = ''; return chiefSend(v); }

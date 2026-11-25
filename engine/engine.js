@@ -5,14 +5,16 @@ const { EventEmitter } = require('events');
 const rules = require('./rules');
 
 const AGENTS = {
-  chief: { name: 'Chief', job: 'supervise the team: plan tasks, review every draft, enforce the rules' },
-  archivist: { name: 'Archivist', job: 'know our services, past projects and what worked; answer questions from the knowledge base and save useful notes', platforms: [] },
-  linkedin: { name: 'LinkedIn Agent', job: 'grow the LinkedIn company page and find B2B clients; personal outreach is only drafted for a human to send', platforms: ['LinkedIn'] },
-  facebook: { name: 'Facebook Agent', job: 'run the Facebook page: posts, comment replies and Messenger replies to people who wrote first', platforms: ['Facebook'] },
-  social: { name: 'Insta + TikTok Agent', job: 'run Instagram and TikTok: reel and carousel ideas with captions, comment and DM replies', platforms: ['Instagram', 'TikTok'] },
-  leads: { name: 'Lead Desk', job: 'keep the CRM clean: add real leads found in messages, score them against the ideal client, set next steps', platforms: [] }
+  chief: { person: 'Ahmed', name: 'Chief', job: 'supervise the team: plan tasks, review every draft, enforce the rules' },
+  archivist: { person: 'Kashif', name: 'Archivist', job: 'know our services, past projects and what worked; answer questions from the knowledge base and save useful notes', platforms: [] },
+  linkedin: { person: 'Ashir', name: 'LinkedIn Agent', job: 'grow the LinkedIn company page and find B2B clients; personal outreach is only drafted for a human to send', platforms: ['LinkedIn'] },
+  facebook: { person: 'Asar', name: 'Facebook Agent', job: 'run the Facebook page: posts, comment replies and Messenger replies to people who wrote first', platforms: ['Facebook'] },
+  social: { person: 'Seher', name: 'Insta + TikTok Agent', job: 'run Instagram and TikTok: reel and carousel ideas with captions, comment and DM replies', platforms: ['Instagram', 'TikTok'] },
+  leads: { person: 'Kashif', name: 'Lead Desk', job: 'keep the CRM clean: add real leads found in messages, score them against the ideal client, set next steps', platforms: [] },
+  scout: { person: 'Ashir', name: 'Scout', job: 'find businesses that need our services in public job posts and tech forums, read their public websites, and write a short brief plus a personal note that a human sends', platforms: [] }
 };
-const WORKERS = ['archivist', 'linkedin', 'facebook', 'social', 'leads'];
+const WORKERS = ['archivist', 'linkedin', 'facebook', 'social', 'leads', 'scout'];
+const SOURCE_IDS = ['hn', 'remotive', 'remoteok', 'arbeitnow'];
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 const TOOLS = {
@@ -25,6 +27,11 @@ const TOOLS = {
   draft_outreach: { who: ['linkedin'], args: '{"lead_id": "L1", "text": "short personal note"}', help: 'draft a LinkedIn note a human will send' },
   add_lead: { who: ['leads'], args: '{"name": "", "org": "", "platform": "", "need": "", "why": "why they fit", "score": 0-100, "source_message_id": "M1"}', help: 'add a lead found in a real message (never invent people)' },
   update_lead: { who: ['leads'], args: '{"id": "L1", "stage": "New|Contacted|Replied|Meeting|Won|Lost", "score": 0-100, "next": "next step"}', help: 'update a lead' },
+  find_prospects: { who: ['scout'], args: '{"source": "hn|remotive|remoteok|arbeitnow", "query": "search words"}', help: 'search a public source for people or companies that may need our services; new results are saved as prospects' },
+  list_prospects: { who: ['scout'], args: '{}', help: 'see saved prospects that have no brief yet' },
+  read_website: { who: ['scout'], args: '{"url": "https://..."}', help: 'read a public web page (company site, job post)' },
+  write_brief: { who: ['scout'], args: '{"prospect_id": "S1", "fit_score": 0-100, "brief": "who they are, what they need, why we fit", "note": "short personal message a human will send", "channel": "Email|LinkedIn|HN reply|Website form"}', help: 'save a brief and a personal note for a prospect (a human sends it)' },
+  dismiss_prospect: { who: ['scout'], args: '{"prospect_id": "S1", "reason": "why not a fit"}', help: 'mark a prospect as not a fit' },
   finish: { who: 'all', args: '{"summary": "what you did"}', help: 'end the task' }
 };
 const allowed = (agent, tool) => TOOLS[tool] && (TOOLS[tool].who === 'all' || TOOLS[tool].who.includes(agent));
@@ -34,14 +41,14 @@ function toolSchemas(agent) {
   return Object.entries(TOOLS).filter(([n]) => allowed(agent, n)).map(([name, t]) => {
     const keys = [...t.args.matchAll(/"(\w+)":/g)].map(m => m[1]);
     const properties = {};
-    for (const k of keys) properties[k] = k === 'score' ? { type: 'number', description: '0-100' } : { type: 'string', description: k === 'day' ? 'Mon, Tue, Wed, Thu, Fri, Sat or Sun' : k === 'stage' ? 'New, Contacted, Replied, Meeting, Won or Lost' : k.replace(/_/g, ' ') };
+    for (const k of keys) properties[k] = /score/.test(k) ? { type: 'number', description: '0-100' } : k === 'source' ? { type: 'string', enum: SOURCE_IDS } : { type: 'string', description: k === 'day' ? 'Mon, Tue, Wed, Thu, Fri, Sat or Sun' : k === 'stage' ? 'New, Contacted, Replied, Meeting, Won or Lost' : k.replace(/_/g, ' ') };
     return { type: 'function', function: { name, description: t.help, parameters: { type: 'object', properties, required: keys.filter(k => !['score', 'next', 'stage', 'org', 'source_message_id'].includes(k) || name === 'add_lead' && k === 'source_message_id') } } };
   });
 }
 
 class Engine extends EventEmitter {
   // deps: { db, knowledge, chat, settings(), companies, paused() }
-  constructor(deps) { super(); Object.assign(this, deps); this.busy = false; this.status = {}; }
+  constructor(deps) { super(); this.sources = require('./sources'); Object.assign(this, deps); this.busy = false; this.status = {}; }
 
   url() { return this.settings().ollamaUrl; }
   model(agent) { return this.settings().models[agent]; }
@@ -59,7 +66,7 @@ class Engine extends EventEmitter {
 
   system(ws, agent) {
     const c = this.companies[ws];
-    return `You are the ${AGENTS[agent].name} in TeamX, the AI growth team of ${c.name} (${c.site}). Your job: ${AGENTS[agent].job}.
+    return `You are ${AGENTS[agent].person}, the ${AGENTS[agent].name} in TeamX, the AI growth team of ${c.name} (${c.site}). Your job: ${AGENTS[agent].job}.
 Company: ${c.profile}
 Rules: Never use em dash or en dash characters. Never mention prices, discounts, contracts or client names. Never invent facts, numbers, people or results. Facebook and Instagram DMs only go to people who wrote first. LinkedIn personal messages are only drafted. Posts follow: real problem, what we build, result or pattern, call to action "${c.cta}". Write in clear, warm, professional English.`;
   }
@@ -81,6 +88,7 @@ Rules: Never use em dash or en dash characters. Never mention prices, discounts,
       `Leads: ${d.leads.filter(l => l.stage === 'New').length} new, ${d.leads.length} total.`,
       `Waiting for human approval: ${pending.length}.`,
       `Posts in calendar this week by platform: ${JSON.stringify(byPf)}.`,
+      `Prospects: ${(d.prospects || []).filter(p => p.status === 'New').length} without a brief, ${(d.prospects || []).filter(p => p.status === 'Briefed').length} briefed. Search words for this company: ${(this.settings().keywords || {})[ws] || 'use the services in the profile'}.`,
       `Team memory (latest): ${d.memory.slice(-10).map(m => '- ' + m.text).join(' ') || 'none yet'}`
     ].join('\n');
   }
@@ -160,10 +168,11 @@ Call finish when done.` }];
     let summary = '';
     const steps = [];
     const schemas = toolSchemas(agent);
-    for (let step = 0; step < 7; step++) {
+    const maxSteps = agent === 'scout' ? 12 : 7;
+    for (let step = 0; step < maxSteps; step++) {
       let r;
       try { r = await this.ask(ws, agent, msgs, true, schemas); }
-      catch (err) { if (err.message === 'Stopped') throw err; steps.push({ tool: '(bad reply)', result: err.message });
+      catch (err) { if (err.message === 'Stopped' || /^Model error|not found|ECONNREFUSED|fetch failed/i.test(err.message)) throw err; steps.push({ tool: '(bad reply)', result: err.message });
         if (msgs[msgs.length - 1].role === 'user' && /^Your last reply/.test(msgs[msgs.length - 1].content)) continue;
         msgs.push({ role: 'user', content: 'Your last reply had no JSON object. Reply now with exactly one JSON object and nothing else, for example {"thought": "check messages", "tool": "list_inbox", "args": {}}' }); continue; }
       const tool = String(r.tool || r.action || r.name || '');
@@ -256,13 +265,106 @@ Call finish when done.` }];
         if (!ok) throw new Error('No lead with that id');
         return 'Lead updated.';
       }
+      case 'find_prospects': {
+        const source = SOURCE_IDS.includes(a.source) ? a.source : 'hn';
+        const found = await this.sources.search(source, a.query || '', 12);
+        // Lead split rule: skip anything either company already has.
+        const known = new Set();
+        for (const w of Object.keys(this.companies)) { const x = this.db.get(w); (x.prospects || []).forEach(p => known.add(p.url)); x.leads.forEach(l => l.url && known.add(l.url)); }
+        const fresh = found.filter(f => f.url && !known.has(f.url)).slice(0, 8);
+        if (!fresh.length) return `No new results on ${source} for "${a.query}". Try other words or another source.`;
+        const added = fresh.map(f => ({ id: this.db.id('S'), ...f, status: 'New', foundBy: agent, query: String(a.query || ''), at: new Date().toISOString() }));
+        this.db.update(ws, x => { x.prospects = [...added, ...(x.prospects || [])].slice(0, 400); });
+        this.emit('changed', ws);
+        return added.map(p => `${p.id} | ${p.title} | ${p.org} | ${p.text.slice(0, 220).replace(/\s+/g, ' ')}`).join('\n');
+      }
+      case 'list_prospects': {
+        const list = (d.prospects || []).filter(p => p.status === 'New').slice(0, 10);
+        return list.length ? list.map(p => `${p.id} | ${p.source} | ${p.title} | ${p.org} | ${p.url}`).join('\n') : 'No prospects waiting. Use find_prospects.';
+      }
+      case 'read_website': {
+        const r = await this.sources.readWebsite(String(a.url || ''));
+        return `${r.title}\n${r.description}\n${r.text.slice(0, 2500)}`;
+      }
+      case 'write_brief': {
+        const p = (d.prospects || []).find(x => x.id === a.prospect_id);
+        if (!p) throw new Error('No prospect with that id');
+        if (p.status !== 'New') throw new Error('That prospect already has a brief');
+        const score = Math.max(0, Math.min(100, +a.fit_score || 0));
+        const brief = rules.fixText(a.brief).slice(0, 900);
+        if (!brief) throw new Error('Brief is empty');
+        if (score < 40) {
+          this.db.update(ws, x => { const y = x.prospects.find(z => z.id === p.id); y.status = 'Low fit'; y.brief = brief; y.score = score; });
+          return 'Saved as low fit. No message drafted.';
+        }
+        const channel = ['Email', 'LinkedIn', 'HN reply', 'Website form'].includes(a.channel) ? a.channel : 'Email';
+        const id = this.addDraft(ws, { agent, kind: 'Outreach draft', platform: channel, title: `${p.org || p.title} (${this.sources.SOURCES[p.source] ? this.sources.SOURCES[p.source].name : p.source})`, text: a.note, prospectId: p.id, url: p.url });
+        this.db.update(ws, x => { const y = x.prospects.find(z => z.id === p.id); y.status = 'Briefed'; y.brief = brief; y.score = score; y.approvalId = id; });
+        drafts.push(id);
+        return `Brief saved and note ${id} sent to the Chief for review. A human will send it.`;
+      }
+      case 'dismiss_prospect': {
+        const ok = this.db.update(ws, x => { const y = (x.prospects || []).find(z => z.id === a.prospect_id); if (!y) return false; y.status = 'Dismissed'; y.brief = rules.fixText(a.reason).slice(0, 300); return true; });
+        if (!ok) throw new Error('No prospect with that id');
+        return 'Dismissed.';
+      }
     }
     throw new Error('Unknown tool');
   }
 
+  // Run one agent on one task (used by Find prospects), then the Chief reviews its drafts.
+  async runTask(ws, agent, goal) {
+    if (this.busy) throw new Error('The team is already working. Wait for this run to finish.');
+    this.busy = true;
+    const run = { id: this.db.id('R'), started: new Date().toISOString(), goal, tasks: [], summary: `${AGENTS[agent].name}: ${goal}` };
+    const drafts = [];
+    try {
+      const r = await this.work(ws, agent, goal, drafts);
+      run.tasks.push({ agent, goal, result: r, steps: this.lastSteps || [] });
+      this.setStatus(ws, 'chief', 'working', `Reviewing ${drafts.length} drafts`);
+      for (const id of drafts) { this.checkPaused(); await this.review(ws, id); }
+    } catch (err) {
+      run.error = err.message;
+      this.activity(ws, agent, err.message === 'Stopped' ? 'Stopped by you.' : 'Failed: ' + err.message);
+    } finally {
+      run.finished = new Date().toISOString();
+      this.db.update(ws, d => { d.runs.unshift(run); d.runs.length = Math.min(d.runs.length, 50); });
+      for (const a of Object.keys(AGENTS)) this.setStatus(ws, a, 'idle', '');
+      this.busy = false;
+      this.emit('changed', ws);
+    }
+    return run;
+  }
+
+  // Paste-in proposal or reply for platforms without an open API (Upwork, Fiverr, Reddit, Quora, LinkedIn posts).
+  async draftProposal(ws, { platform, url, text }) {
+    const post = rules.fixText(text).slice(0, 6000);
+    if (post.length < 30) throw new Error('Paste the full job post or thread text first');
+    const isJob = /upwork|fiverr|freelancer|job/i.test(platform);
+    const hits = this.knowledge ? await this.knowledge.search(post.slice(0, 500), 3).catch(() => []) : [];
+    const kind = isJob ? 'Proposal' : 'Thread reply';
+    const out = await this.ask(ws, 'scout', [{ role: 'user', content:
+`${isJob ? `Write a short proposal for this ${platform} job post` : `Write a short, genuinely helpful reply to this ${platform} post. Answer the question first; mention ${this.companies[ws].name} only once at the end, softly`}.
+Rules: under 180 words; open with their problem, not with us; show we understood it in one or two specific sentences; propose a clear first step${isJob ? ' (a quick call or a small first milestone)' : ''}; no prices; no long dashes; plain text, no Markdown.
+TRUTH RULE: you may only mention past work that appears in OUR PROJECTS below, described as it is written there. Never say we already built exactly what they ask for unless that project is in the list. If nothing matches closely, mention the closest real project and say what carries over (for example "we have shipped YOLO detection on Raspberry Pi in FIRO").
+OUR PROJECTS:
+${this.portfolio || this.companies[ws].profile}
+${hits.length ? 'Extra notes from our files:\n' + hits.map(h => h.text.slice(0, 300)).join('\n---\n') + '\n' : ''}
+Post:
+${post}
+Reply with the final text only.` }]);
+    const prospect = { id: this.db.id('S'), source: platform, url: String(url || ''), title: post.split('\n')[0].slice(0, 100), org: platform, text: post.slice(0, 1500), status: 'Briefed', foundBy: 'you', at: new Date().toISOString() };
+    this.db.update(ws, d => { d.prospects = [prospect, ...(d.prospects || [])]; });
+    const id = this.addDraft(ws, { agent: 'scout', kind, platform, title: `${kind}: ${prospect.title.slice(0, 60)}`, text: out, prospectId: prospect.id, url: prospect.url });
+    this.db.update(ws, d => { d.prospects.find(p => p.id === prospect.id).approvalId = id; });
+    await this.review(ws, id);
+    this.emit('changed', ws);
+    return this.db.get(ws).approvals.find(a => a.id === id);
+  }
+
   level(kind, platform) {
     const a = this.settings().autonomy;
-    if (kind === 'Outreach draft' && platform === 'LinkedIn') return 0;
+    if (kind === 'Outreach draft' || kind === 'Proposal' || kind === 'Thread reply') return 0; // always sent by a human
     if (kind === 'Post') return a.posts;
     if (/DM/.test(kind)) return a.dmReplies;
     return a.commentReplies;
@@ -288,19 +390,31 @@ Call finish when done.` }];
       ({ text, problems } = rules.check({ ...a, text: fixed }, c));
     }
     let note = problems.length ? 'Blocked: ' + problems.join('; ') : '';
-    if (!problems.length) {
-      const r = await this.ask(ws, 'chief', [{ role: 'user', content:
+    const chiefCheck = t => this.ask(ws, 'chief', [{ role: 'user', content:
 `Review this draft before a human sees it. ${a.platform} ${a.kind}: "${a.title}".
 Check: true to our company profile, no invented facts or results, right tone, clear call to action for posts, short.
-Facts and numbers stated in the company profile above are verified and public, so they may be used. Only flag facts that are NOT in the profile.
+Facts and numbers stated in the company profile above are verified and public, so they may be used.
+Most important: every claim about past work or experience ("we built", "we delivered", "a similar solution", "for a client") must match a project in OUR PROJECTS below, for the same kind of problem. Saying we built "a similar" system when no listed project does that is an invented claim. If a claim is not in the list, set ok to false and remove or correct it in improved_text.
+OUR PROJECTS:
+${this.portfolio || '(see company profile)'}
 Draft:
-${text}
-Return JSON: {"ok": true or false, "note": "one short sentence for the owner", "improved_text": "only if not ok: the corrected full text"}` }], true).catch(() => ({ ok: true, note: 'Review skipped (model error)' }));
-      if (!r.ok && r.improved_text) {
-        const again = rules.check({ ...a, text: r.improved_text }, c);
-        if (!again.problems.length) text = again.text;
+${t}
+Return JSON: {"ok": true or false, "note": "one short sentence for the owner", "improved_text": "only if not ok: the corrected full text"}` }], true).catch(() => ({ ok: false, note: 'Review failed (model error)' }));
+    if (!problems.length) {
+      const r = await chiefCheck(text);
+      note = 'Chief: ' + rules.fixText(r.note || (r.ok ? 'Looks good' : 'Needs changes'));
+      if (!r.ok) {
+        // Use the Chief's corrected text, or ask the writer to fix it once; if neither works, block it.
+        let fixed = r.improved_text ? rules.check({ ...a, text: r.improved_text }, c) : null;
+        if (!fixed || fixed.problems.length || fixed.text === text) {
+          const redo = await this.ask(ws, a.agent in AGENTS ? a.agent : 'chief', [{ role: 'user', content: `The Chief rejected this ${a.platform} ${a.kind.toLowerCase()}: "${r.note || 'not accurate'}". Rewrite it so every claim about our past work matches OUR PROJECTS exactly; remove anything that does not. Plain text only, reply with the final text.\nOUR PROJECTS:\n${this.portfolio || this.companies[ws].profile}\n\nDraft:\n${text}` }]).catch(() => '');
+          fixed = redo ? rules.check({ ...a, text: redo }, c) : null;
+        }
+        // A corrected draft must pass the Chief a second time, or it is blocked.
+        const again = fixed && !fixed.problems.length && fixed.text !== text ? await chiefCheck(fixed.text) : null;
+        if (again && again.ok) { text = fixed.text; note += ' Corrected and rechecked.'; }
+        else { if (fixed && !fixed.problems.length) text = fixed.text; problems.push('The Chief could not confirm every claim is true. Edit before sending'); }
       }
-      note = 'Chief: ' + rules.fixText(r.note || (r.ok ? 'Looks good' : 'Improved'));
     }
     this.db.update(ws, d => { const x = d.approvals.find(y => y.id === id); x.text = text; x.status = problems.length ? 'Blocked' : 'Pending'; x.review = note; });
     this.activity(ws, 'chief', `${problems.length ? 'Blocked' : 'Reviewed'} "${a.title}" (${a.platform}). ${note}`);
@@ -320,6 +434,11 @@ Return JSON: {"ok": true or false, "note": "one short sentence for the owner", "
         if (post) post.status = 'Scheduled';
         if (m) m.status = 'Answered';
         if (a.leadId) { const l = d.leads.find(x => x.id === a.leadId); if (l && l.stage === 'New') l.stage = 'Contacted'; }
+        const p = a.prospectId && (d.prospects || []).find(x => x.id === a.prospectId);
+        if (p) {
+          p.status = 'Contacted';
+          if (!d.leads.some(l => l.prospectId === p.id)) d.leads.push({ id: 'L' + Date.now().toString(36), name: p.org || p.title, org: p.org || '', platform: a.platform, need: p.title, why: p.brief || '', score: p.score || 60, stage: 'Contacted', next: 'Wait for a reply, follow up in 5 days', owner: 'scout', prospectId: p.id, url: p.url, at: new Date().toISOString() });
+        }
         msg = `You approved "${a.title}" (${a.platform}).`;
       } else if (action === 'reject') {
         a.status = 'Rejected';

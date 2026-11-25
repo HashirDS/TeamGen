@@ -9,6 +9,7 @@ function fixText(t) {
   return String(t || '')
     .replace(/\s*[\u2013\u2014]\s*/g, ', ')   // no long dashes
     .replace(ODD_HYPHENS, '-')               // non-breaking and other odd hyphens from some models
+    .replace(/\*\*|__/g, '')                 // no Markdown bold in social text
     .replace(/,\s*,/g, ',')
     .replace(/[ \t]+\n/g, '\n')
     .trim();

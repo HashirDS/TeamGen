@@ -1,6 +1,6 @@
 # TeamX
 
-**Version 0.2.0** (see [Changelog](#changelog)). Repository: https://github.com/datixai/teamx
+**Version 0.3.0** (see [Changelog](#changelog)). Repository: https://github.com/datixai/teamx
 
 A Windows desktop app that runs a team of local AI agents working as the strategic growth team for two companies, **Datix AI** and **XactGen**. Their one job: find clients, engage them on social media, schedule posts and keep every lead tracked. All thinking runs on local models (Ollama on the office GPU), routed through OmniRoute.
 
@@ -154,6 +154,17 @@ All development and runtime use the local models. Claude plans and reviews; bulk
 Developed by Datix AI.
 
 ## Changelog
+
+### 0.3.0 (2026-11-25)
+- The cabinet: Command Center redesigned as a round table with five members: Ahmed (Chief), Ashir (business development: Scout and LinkedIn), Asar (Facebook), Seher (Instagram and TikTok), Kashif (knowledge and CRM); agents speak as these members
+- Company logos: Datix AI logo, XactGen AI logo from xactgenai.com, shown in the header, the table and the company switch
+- New Scout agent (Ashir) and Prospects screen: searches public sources with official access (Hacker News "Who is hiring" and "Seeking freelancer" threads, Remotive, Remote OK, Arbeitnow, all credited and rate limited), reads public company sites (robots.txt respected, private addresses blocked), writes a brief, a fit score and a note you send yourself
+- New Proposals screen: paste an Upwork, Fiverr, Freelancer, Reddit, Quora or LinkedIn post and get a proposal or helpful reply (always Level 0, you submit it)
+- Truth check: agents may only mention past work listed in docs/companies/portfolio.md (built from github.com/datixai); Ahmed rejects invented claims, a corrected draft must pass a second check or it is blocked
+- Datix AI profile corrected: main work is AI products, computer vision, edge AI and IoT, LLM apps and web platforms; data analysis is a side service
+- Company docs and portfolio are always in the knowledge index
+- Research: diegosouzapw repositories reviewed (docs/REPOS.md section E)
+- First promo reel: marketing/reel/teamx-reel.mp4 (demo data only)
 
 ### 0.2.0 (2026-11-25)
 - Agent engine: Chief plans from live state, 5 workers act through permission-checked tools, Chief reviews every draft, human approval

@@ -47,3 +47,18 @@ About 130 repos checked with GitHub search (topics: social-media-automation, soc
 3. Written rules the Chief checks on every outgoing text (Parlant).
 4. Calendar plus approval queue as the centre of the app (Meowus, OpenPost, Postiz).
 5. Keep official APIs only; that is our main difference and keeps both company accounts safe.
+
+## E. diegosouzapw (OmniRoute author), 69 repositories checked (2026-11-25)
+
+Mostly forks of coding-agent tools. Useful for TeamX:
+
+| Repo | What | Use in TeamX |
+|------|------|--------------|
+| OmniRoute (now cheaper-inference/OmniRoute, MIT) | One OpenAI-compatible gateway in front of Ollama and other providers, fallback and usage stats | Planned model gateway (Phase 2); one-line base URL change in engine/llm.js |
+| awesome-omni-skills (MIT, 4,700 skills) | Curated agent skills incl. cold-email, content-marketer, gtm-engineering, revops, video-outreach | Adapt cold-email and content-marketer playbooks into the agents' writing rules (with credit) |
+| ESAA, Event Sourcing for Autonomous Agents (paper + code) | Append-only event log; agents emit intentions under contract, never act directly | Same idea as our approval flow; adopt an append-only audit log of every agent action |
+| pixel (fork of pablodelucca/pixel-agents) | Game-style office where agents are visible characters | Inspiration for the cabinet table view |
+| awesome-llm-apps (fork) | 100+ runnable agent and RAG examples, some sales and marketing agents | Ideas only |
+| translateJS (fork) | Automatic page translation | Possible Urdu / Arabic post versions later |
+
+Avoid: social-auto-upload (uploads to TikTok and others by automating a logged-in browser, against platform terms), wacli and WaCalls (unofficial WhatsApp clients, account ban risk), system_prompts_leaks, OBLITERATUS (removes model safety), openclaw-billing-proxy and CLIProxyAPI (route around provider billing and terms), OmniGlyph (cuts cloud Claude costs; TeamX runs on local models, so no gain).

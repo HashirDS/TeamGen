@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const EMPTY = () => ({ leads: [], approvals: [], posts: [], inbox: [], activity: [], tasks: [], memory: [], runs: [] });
+const EMPTY = () => ({ leads: [], approvals: [], posts: [], inbox: [], activity: [], tasks: [], memory: [], runs: [], prospects: [] });
 
 class DB {
   constructor(dir) { this.dir = dir; this.cache = {}; fs.mkdirSync(dir, { recursive: true }); }

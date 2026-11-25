@@ -130,3 +130,14 @@ test('knowledge index is incremental and searchable', async () => {
   assert.match(hits[0].file, /a\.md$/);
   assert.strictEqual(fs.readFileSync(path.join(src, 'a.md'), 'utf8').length > 0, true);
 });
+
+test('website reader refuses private and local addresses', () => {
+  const { privateIp } = require('../engine/sources');
+  for (const ip of ['127.0.0.1', '10.0.0.5', '192.168.1.9', '172.20.1.1', '169.254.1.1', '::1']) assert.ok(privateIp(ip), ip);
+  for (const ip of ['8.8.8.8', '104.16.1.1']) assert.ok(!privateIp(ip), ip);
+});
+
+test('outreach, proposals and thread replies are always sent by a human', () => {
+  const { engine } = setup([]);
+  for (const k of ['Outreach draft', 'Proposal', 'Thread reply']) assert.strictEqual(engine.level(k, 'Email'), 0);
+});

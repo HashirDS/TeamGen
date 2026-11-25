@@ -15,6 +15,8 @@ if (process.env.TEAMX_USERDATA) app.setPath('userData', process.env.TEAMX_USERDA
 const UD = () => app.getPath('userData');
 const STORE_FILE = () => path.join(UD(), 'teamx-store.json');
 const WS = ['datix', 'xactgen'];
+// Company profiles and the GitHub portfolio are always part of the knowledge base.
+const COMPANY_DOCS = () => path.join(APP_DIR, 'docs', 'companies');
 
 const DEFAULTS = {
   settings: {
@@ -22,11 +24,15 @@ const DEFAULTS = {
     theme: 'dark',
     models: {
       chief: 'gpt-oss:20b', archivist: 'qwen2.5-coder:14b', linkedin: 'gpt-oss:20b',
-      facebook: 'gpt-oss:20b', social: 'gpt-oss:20b', leads: 'qwen2.5-coder:14b'
+      facebook: 'gpt-oss:20b', social: 'gpt-oss:20b', leads: 'qwen2.5-coder:14b', scout: 'gpt-oss:20b'
     },
     embedModel: 'nomic-embed-text',
     autonomy: { posts: 1, commentReplies: 1, dmReplies: 1, linkedinOutreach: 0 },
     autoRunHours: 0,
+    keywords: {
+      datix: 'computer vision, machine learning engineer, ai developer, raspberry pi, esp32, iot, embedded, llm, chatbot, object detection',
+      xactgen: 'website developer, mobile app, data analysis, generative ai, chatbot, excel automation, thesis'
+    },
     folders: []
   },
   paused: false,
@@ -41,6 +47,7 @@ function loadStore() {
     const s = JSON.parse(fs.readFileSync(STORE_FILE(), 'utf8'));
     store = { ...DEFAULTS, ...s, settings: { ...DEFAULTS.settings, ...(s.settings || {}),
       models: { ...DEFAULTS.settings.models, ...((s.settings || {}).models || {}) },
+      keywords: { ...DEFAULTS.settings.keywords, ...((s.settings || {}).keywords || {}) },
       autonomy: { ...DEFAULTS.settings.autonomy, ...((s.settings || {}).autonomy || {}) } } };
   } catch { store = JSON.parse(JSON.stringify(DEFAULTS)); }
   store.settings.autonomy.linkedinOutreach = 0; // LinkedIn forbids automation of personal profiles
@@ -57,9 +64,14 @@ function startEngine() {
   try { vm.runInNewContext(fs.readFileSync(path.join(APP_DIR, 'renderer', 'data.js'), 'utf8'), box); } catch {}
   for (const ws of WS) db.seed(ws, box.window.DEMO || {});
   knowledge = new Knowledge(path.join(UD(), 'knowledge.json'), input => llm.embed({ url: store.settings.ollamaUrl, model: store.settings.embedModel, input }));
-  engine = new Engine({ db, knowledge, chat: llm.chat, companies: COMPANIES, settings: () => store.settings, paused: () => store.paused });
+  // Short list of real projects: the only past work agents may mention.
+  let portfolio = '';
+  try { portfolio = fs.readFileSync(path.join(COMPANY_DOCS(), 'portfolio.md'), 'utf8').split(/\r?\n/).filter(l => l.startsWith('- ')).map(l => l.replace(/\*\*/g, '')).join('\n').slice(0, 3500); } catch {}
+  engine = new Engine({ db, knowledge, chat: llm.chat, companies: COMPANIES, portfolio, settings: () => store.settings, paused: () => store.paused });
   engine.on('status', e => send('engine:event', { type: 'status', ...e }));
   engine.on('changed', ws => send('engine:event', { type: 'changed', ws }));
+  // Keep the company docs and portfolio indexed (quick: only changed files are embedded again).
+  setTimeout(() => knowledge.index([COMPANY_DOCS(), ...store.settings.folders]).catch(() => {}), 5000);
   // Optional auto runs: every N hours per company, one at a time.
   setInterval(() => {
     const h = +store.settings.autoRunHours;
@@ -93,6 +105,19 @@ handle('team:run', (ws, goal) => {
   engine.runCycle(ws, goal).catch(() => {});
   return true;
 });
+const scoutGoal = (ws, kw) => `Find new prospects for ${COMPANIES[ws].name}. Search 2 or 3 different sources (hn first, then remoteok, remotive, arbeitnow), one short phrase per search (for example "computer vision"), using words from: ${kw}. A good prospect is a company that needs work we do (they are hiring for it or seeking a freelancer). Then, for the 3 best results, call write_brief with a fit score, a brief and a short personal note offering our team as an outside partner. Call dismiss_prospect for clear non-fits (big tech, internships, unrelated roles). Do not finish before writing at least 2 briefs.`;
+handle('prospects:find', (ws, words) => {
+  if (store.paused) throw new Error('All agents are stopped. Press Resume first.');
+  if (engine.busy) throw new Error('The team is already working.');
+  const kw = words || (store.settings.keywords || {})[ws] || '';
+  engine.runTask(ws, 'scout', scoutGoal(ws, kw)).catch(() => {});
+  return true;
+});
+handle('prospect:dismiss', (ws, id) => { db.update(ws, d => { const p = (d.prospects || []).find(x => x.id === id); if (p) p.status = 'Dismissed'; }); return true; });
+handle('proposal:draft', (ws, payload) => {
+  if (store.paused) throw new Error('All agents are stopped. Press Resume first.');
+  return engine.draftProposal(ws, payload);
+});
 handle('approval:decide', (ws, id, action, text) => { engine.decide(ws, id, action, text); return true; });
 handle('draft:human', (ws, draft) => {
   const id = engine.addDraft(ws, { ...draft, agent: draft.agent || 'chief' });
@@ -104,8 +129,7 @@ handle('draft:human', (ws, draft) => {
   return id;
 });
 handle('knowledge:index', async () => {
-  if (!store.settings.folders.length) throw new Error('Allow at least one folder first.');
-  const r = await knowledge.index(store.settings.folders, p => send('engine:event', { type: 'index', ...p }));
+  const r = await knowledge.index([COMPANY_DOCS(), ...store.settings.folders], p => send('engine:event', { type: 'index', ...p }));
   for (const ws of WS) engine.activity(ws, 'archivist', `Indexed ${r.files} files (${r.newChunks} new passages).`);
   return r;
 });
@@ -156,7 +180,7 @@ handle('folder:pick', async () => {
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1440, height: 900, minWidth: 1100, minHeight: 640,
+    width: +(process.env.TEAMX_WIN || '1440x900').split('x')[0], height: +(process.env.TEAMX_WIN || '1440x900').split('x')[1], minWidth: 1100, minHeight: 640,
     title: 'TeamX', backgroundColor: '#0b1020', show: false, autoHideMenuBar: true,
     icon: path.join(APP_DIR, 'build', 'icon.png'),
     webPreferences: { preload: path.join(APP_DIR, 'preload.js'), contextIsolation: true, nodeIntegration: false }
@@ -165,6 +189,7 @@ function createWindow() {
   win.once('ready-to-show', () => win.show());
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', e => e.preventDefault());
+  if (process.env.TEAMX_ZOOM) win.webContents.on('did-finish-load', () => win.webContents.setZoomFactor(+process.env.TEAMX_ZOOM));
   if (process.env.TEAMX_SHOT) selfShot();
 }
 
@@ -183,7 +208,14 @@ function selfShot() {
       console.log('NEW DRAFTS', JSON.stringify(d.approvals.filter(a => !a.demo).map(a => ({ kind: a.kind, platform: a.platform, status: a.status, review: a.review, text: a.text.slice(0, 300) })), null, 1));
       await wait(800);
     }
-    for (const v of ['home', 'chief', 'approvals', 'calendar', 'leads', 'inbox', 'knowledge', 'settings']) {
+    if (process.env.TEAMX_SCOUT) {
+      await knowledge.index([COMPANY_DOCS()]).catch(e => console.log('index', e.message));
+      const run = await engine.runTask('datix', 'scout', scoutGoal('datix', store.settings.keywords.datix));
+      console.log('SCOUT', JSON.stringify(run, null, 1).slice(0, 2500));
+      const p = await engine.draftProposal('datix', { platform: 'Upwork', url: '', text: process.env.TEAMX_SCOUT });
+      console.log('PROPOSAL', p.status, p.review, '\n', p.text);
+    }
+    for (const v of ['home', 'prospects', 'proposals', 'chief', 'approvals', 'calendar', 'leads', 'inbox', 'knowledge', 'settings']) {
       await wc.executeJavaScript(`window.__teamx.go('${v}')`);
       await wait(600);
       fs.writeFileSync(path.join(process.env.TEAMX_SHOT, v + '.png'), (await wc.capturePage()).toPNG());
