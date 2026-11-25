@@ -163,6 +163,7 @@ Developed by Datix AI.
 - Urdu and Arabic: one click translates any draft with the local model into a new draft for approval
 - Notes from awesome-llm-apps outreach agents in docs/REPOS.md
 - 12 automated tests
+- Gateway tested live: a full meeting ran through OmniRoute (15 calls, 0 fallbacks, 37 s). Model names are mapped with the `ollama/` prefix; on an empty or failed gateway reply TeamX retries once, then falls back to Ollama directly; the key is imported from the clipboard and encrypted, never shown
 - OmniRoute 3.8.54 installed for this PC in `C:\Claud AI\omniroute` (localhost only, API key required); setup steps in `C:\Claud AI\omniroute\README.md`
 
 ### 0.3.0 (2026-11-25)

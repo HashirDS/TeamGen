@@ -31,7 +31,19 @@ async function post(url, body, timeoutMs, headers = {}) {
 // With tools: uses Ollama native tool calling and returns { tool, args, thought, native: true },
 // or falls back to a JSON object written in the reply text.
 function chat({ url, model, messages, json = false, tools = null, timeoutMs = 240000, gateway = null }) {
-  if (gateway && gateway.enabled && gateway.url) return gatewayChat({ gateway, model, messages, json, tools, timeoutMs });
+  if (gateway && gateway.enabled && gateway.url) {
+    // Gateway first; on an empty or failed upstream reply retry once, then fall back to Ollama directly
+    // so a meeting never stops because of the gateway. Auth errors are not retried (they need a fix in settings).
+    const viaGateway = () => gatewayChat({ gateway, model, messages, json, tools, timeoutMs }).then(r => { stats.gatewayCalls++; return r; });
+    return viaGateway()
+      .catch(err => /Stopped|401|403/.test(err.message) ? Promise.reject(err) : viaGateway())
+      .catch(err => {
+        if (/Stopped|401|403/.test(err.message)) throw err;
+        stats.fallbacks++;
+        stats.lastError = err.message.slice(0, 160);
+        return chat({ url, model, messages, json, tools, timeoutMs });
+      });
+  }
   if (tools) {
     return queued(async () => {
       const body = { model, messages, tools, stream: false, keep_alive: '10m', options: { temperature: 0.3 } };
@@ -76,7 +88,8 @@ function chat({ url, model, messages, json = false, tools = null, timeoutMs = 24
 // OpenAI-compatible gateway (OmniRoute, or Ollama's own /v1). Model names can be mapped to gateway routes.
 function gatewayChat({ gateway, model, messages, json, tools, timeoutMs }) {
   return queued(async () => {
-    const route = (gateway.routes && gateway.routes[model]) || model;
+    // OmniRoute lists local models as 'ollama/<name>'; a route or the prefix maps TeamX's model names.
+    const route = (gateway.routes && gateway.routes[model]) || (gateway.modelPrefix && !model.includes('/') ? gateway.modelPrefix + model : model);
     let lastId = null, n = 0;
     const msgs = messages.map(m => {
       if (m.role === 'assistant' && m.tool_calls) {
@@ -87,6 +100,7 @@ function gatewayChat({ gateway, model, messages, json, tools, timeoutMs }) {
       return { role: m.role, content: m.content };
     });
     const body = { model: route, messages: msgs, temperature: json || tools ? 0.3 : 0.7 };
+    if (/gpt-oss/i.test(model)) body.reasoning_effort = 'low'; // keeps reasoning short so the answer is not empty
     if (tools) body.tools = tools;
     const headers = gateway.key ? { Authorization: 'Bearer ' + gateway.key } : {};
     const j = await post(gateway.url.replace(/\/+$/, '') + '/chat/completions', body, timeoutMs, headers);
@@ -125,4 +139,7 @@ function embed({ url, model, input, timeoutMs = 120000 }) {
   return queued(async () => (await post(url + '/api/embed', { model, input }, timeoutMs)).embeddings || []);
 }
 
-module.exports = { chat, embed, abortAll, parseJson };
+// Counters shown in Settings: calls answered through the gateway and calls that fell back to Ollama.
+const stats = { gatewayCalls: 0, fallbacks: 0 };
+
+module.exports = { chat, embed, abortAll, parseJson, stats };

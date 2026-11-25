@@ -1,6 +1,6 @@
 // TeamX main process. Developed by Datix AI (datixai.com).
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const vm = require('vm');
@@ -65,7 +65,7 @@ function gatewayConf() {
   const g = store.settings.gateway || {};
   let key = '';
   try { if (g.keyEnc && safeStorage.isEncryptionAvailable()) key = safeStorage.decryptString(Buffer.from(g.keyEnc, 'base64')); } catch {}
-  return { enabled: !!g.enabled, url: g.url, routes: g.routes || {}, key };
+  return { enabled: !!g.enabled, url: g.url, routes: g.routes || {}, modelPrefix: g.modelPrefix || '', key };
 }
 const send = (ch, data) => { if (win && !win.isDestroyed()) win.webContents.send(ch, data); };
 
@@ -164,6 +164,14 @@ handle('gateway:setKey', key => {
   const g = { ...store.settings.gateway, keyEnc: key ? safeStorage.encryptString(String(key)).toString('base64') : '' };
   store.settings.gateway = g; saveStore(); return { ...store, companies: COMPANIES };
 });
+handle('gateway:keyFromClipboard', async () => {
+  const k = String(await Promise.resolve(clipboard.readText()) || '').trim();
+  if (!/^\S{16,}$/.test(k)) throw new Error('The clipboard does not hold an API key. Copy the key in OmniRoute first.');
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows encryption is not available on this PC');
+  store.settings.gateway = { ...store.settings.gateway, keyEnc: safeStorage.encryptString(k).toString('base64') };
+  saveStore(); clipboard.clear();
+  return publicStore();
+});
 handle('gateway:test', async () => {
   const g = gatewayConf();
   const r = await fetch(g.url.replace(/\/+$/, '') + '/models', { headers: g.key ? { Authorization: 'Bearer ' + g.key } : {}, signal: AbortSignal.timeout(6000) });
@@ -174,6 +182,7 @@ handle('gateway:test', async () => {
   return { models: names.slice(0, 50), count: names.length, reply: String(reply).slice(0, 40) };
 });
 handle('audit:get', ws => ({ entries: audit.read(ws, 300), check: audit.verify(ws) }));
+handle('gateway:stats', () => llm.stats);
 handle('ollama:status', async () => {
   const r = await fetch(store.settings.ollamaUrl + '/api/tags', { signal: AbortSignal.timeout(4000) });
   if (!r.ok) throw new Error('Ollama answered ' + r.status);
@@ -243,6 +252,7 @@ function selfShot() {
     if (process.env.TEAMX_RUN) {
       const run = await engine.runCycle('datix', process.env.TEAMX_RUN);
       console.log('RUN', JSON.stringify(run, null, 1).slice(0, 3000));
+      console.log('GATEWAY STATS', JSON.stringify(llm.stats));
       const d = db.get('datix');
       console.log('NEW DRAFTS', JSON.stringify(d.approvals.filter(a => !a.demo).map(a => ({ kind: a.kind, platform: a.platform, status: a.status, review: a.review, text: a.text.slice(0, 300) })), null, 1));
       await wait(800);
@@ -263,5 +273,16 @@ function selfShot() {
   });
 }
 
-app.whenReady().then(() => { loadStore(); startEngine(); createWindow(); });
+app.whenReady().then(async () => {
+  loadStore();
+  if (process.env.TEAMX_GATEWAY_SETUP) {
+    const k = String(await Promise.resolve(clipboard.readText()) || '').trim();
+    if (!/^\S{16,}$/.test(k)) { console.log('SETUP: no key on the clipboard'); return app.quit(); }
+    store.settings.gateway = { ...store.settings.gateway, enabled: true, url: 'http://localhost:20128/v1', modelPrefix: 'ollama/', keyEnc: safeStorage.encryptString(k).toString('base64') };
+    saveStore(); clipboard.clear();
+    console.log('SETUP: key saved encrypted, clipboard cleared, gateway on');
+    return app.quit();
+  }
+  startEngine(); createWindow();
+});
 app.on('window-all-closed', () => app.quit());
