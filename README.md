@@ -163,7 +163,7 @@ Developed by Datix AI.
 - Urdu and Arabic: one click translates any draft with the local model into a new draft for approval
 - Notes from awesome-llm-apps outreach agents in docs/REPOS.md
 - 12 automated tests
-- OmniRoute 3.8.54 installed for this PC in C:Claud AIomniroute (localhost only, API key required); setup steps in C:Claud AIomnirouteREADME.md
+- OmniRoute 3.8.54 installed for this PC in `C:\Claud AI\omniroute` (localhost only, API key required); setup steps in `C:\Claud AI\omniroute\README.md`
 
 ### 0.3.0 (2026-11-25)
 - The cabinet: Command Center redesigned as a round table with five members: Ahmed (Chief), Ashir (business development: Scout and LinkedIn), Asar (Facebook), Seher (Instagram and TikTok), Kashif (knowledge and CRM); agents speak as these members
