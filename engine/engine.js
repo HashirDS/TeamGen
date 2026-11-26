@@ -21,7 +21,7 @@ const TOOLS = {
   search_knowledge: { who: 'all', args: '{"query": "what to look up"}', help: 'search our files and saved notes' },
   remember: { who: 'all', args: '{"note": "one useful fact or lesson"}', help: 'save a note to team memory' },
   list_inbox: { who: ['linkedin', 'facebook', 'social', 'leads'], args: '{}', help: 'open comments and DMs on your platforms' },
-  draft_reply: { who: ['linkedin', 'facebook', 'social'], args: '{"message_id": "M1", "text": "reply"}', help: 'draft a reply to an inbox message' },
+  draft_reply: { who: ['linkedin', 'facebook', 'social'], args: '{"message_id": "M1", "text": "reply"}', help: 'draft a reply that answers exactly what the person asked; mention only a project that fits their question' },
   draft_post: { who: ['linkedin', 'facebook', 'social'], args: '{"platform": "LinkedIn", "title": "short topic", "text": "full post", "day": "Mon-Sun", "time": "10:00"}', help: 'draft a post for the calendar' },
   list_leads: { who: ['linkedin', 'leads'], args: '{}', help: 'see current leads' },
   draft_outreach: { who: ['linkedin'], args: '{"lead_id": "L1", "text": "short personal note"}', help: 'draft a LinkedIn note a human will send' },
@@ -429,18 +429,30 @@ ${this.portfolio || '(see company profile)'}
 Draft:
 ${t}
 Return JSON: {"ok": true or false, "note": "one short sentence for the owner", "improved_text": "only if not ok: the corrected full text"}` }], true).catch(() => ({ ok: false, note: 'Review failed (model error)' }));
+    // Detail check: every claim about our work is checked against only that project's line in the portfolio,
+    // and a reply must answer what the person asked. Any failure turns the review into "not ok" with the reason.
+    const question = a.messageId ? ((this.db.get(ws).inbox.find(m => m.id === a.messageId) || {}).text || '') : '';
+    const fullCheck = async t => {
+      const r = await chiefCheck(t);
+      const fc = await this.factCheck(ws, t, question).catch(() => ({ bad: [], offTopic: false }));
+      if (fc.bad.length || fc.offTopic) {
+        const why = [...fc.bad.map(b => `"${b.claim}" is not supported (${b.detail || 'not in ' + b.project})`), fc.offTopic ? `it does not answer what they asked: "${question.slice(0, 120)}"` : ''].filter(Boolean).join('; ');
+        return { ok: false, note: 'Detail check: ' + why, improved_text: '' };
+      }
+      return r;
+    };
     if (!problems.length) {
-      const r = await chiefCheck(text);
+      const r = await fullCheck(text);
       note = 'Chief: ' + rules.fixText(r.note || (r.ok ? 'Looks good' : 'Needs changes'));
       if (!r.ok) {
         // Use the Chief's corrected text, or ask the writer to fix it once; if neither works, block it.
         let fixed = r.improved_text ? rules.check({ ...a, text: r.improved_text }, c) : null;
         if (!fixed || fixed.problems.length || fixed.text === text) {
-          const redo = await this.ask(ws, a.agent in AGENTS ? a.agent : 'chief', [{ role: 'user', content: `The Chief rejected this ${a.platform} ${a.kind.toLowerCase()}: "${r.note || 'not accurate'}". Rewrite it so every claim about our past work matches OUR PROJECTS exactly; remove anything that does not. Plain text only, reply with the final text.\nOUR PROJECTS:\n${this.portfolio || this.companies[ws].profile}\n\nDraft:\n${text}` }]).catch(() => '');
+          const redo = await this.ask(ws, a.agent in AGENTS ? a.agent : 'chief', [{ role: 'user', content: `The Chief rejected this ${a.platform} ${a.kind.toLowerCase()}: "${r.note || 'not accurate'}". Rewrite it so every claim about our past work matches OUR PROJECTS exactly, word for word in its details; remove anything that does not.${question ? ` It must answer what they asked: "${question}"` : ''} Plain text only, reply with the final text.\nOUR PROJECTS:\n${this.portfolio || this.companies[ws].profile}\n\nDraft:\n${text}` }]).catch(() => '');
           fixed = redo ? rules.check({ ...a, text: redo }, c) : null;
         }
         // A corrected draft must pass the Chief a second time, or it is blocked.
-        const again = fixed && !fixed.problems.length && fixed.text !== text ? await chiefCheck(fixed.text) : null;
+        const again = fixed && !fixed.problems.length && fixed.text !== text ? await fullCheck(fixed.text) : null;
         if (again && again.ok) { text = fixed.text; note += ' Corrected and rechecked.'; }
         else { if (fixed && !fixed.problems.length) text = fixed.text; problems.push('The Chief could not confirm every claim is true. Edit before sending'); }
       }
@@ -448,6 +460,38 @@ Return JSON: {"ok": true or false, "note": "one short sentence for the owner", "
     this.db.update(ws, d => { const x = d.approvals.find(y => y.id === id); x.text = text; x.status = problems.length ? 'Blocked' : 'Pending'; x.review = note; });
     this.log(ws, 'chief', 'review', { id, status: problems.length ? 'Blocked' : 'Pending', note, text });
     this.activity(ws, 'chief', `${problems.length ? 'Blocked' : 'Reviewed'} "${a.title}" (${a.platform}). ${note}`);
+  }
+
+  // Two-step fact check. Step 1 lists the claims about us and which project each one is about (and, for replies,
+  // whether the draft answers the question). Step 2 checks each claim against ONLY that project's portfolio line,
+  // so details such as hardware, numbers, features and clients must appear in the source.
+  async factCheck(ws, text, question) {
+    const lines = String(this.portfolio || '').split('\n').filter(Boolean);
+    const names = lines.map(l => l.replace(/^- /, '').split(/[(:]/)[0].trim()).filter(Boolean);
+    const step1 = await this.ask(ws, 'chief', [{ role: 'user', content:
+`List every factual statement this draft makes about our company, our products or our past work. Ignore statements about the reader, questions, invitations, and general statements about the world or the customer's problem (for example "most cameras only record").
+For each, give "project": the name from this list it is about, or "company" for general facts about what we do, or "none".
+Project names: ${names.join('; ')}
+${question ? `The draft replies to this message: "${question}". Also set "answers_question": true if the draft answers what they asked, false if it talks about something else.` : ''}
+Draft:
+${text}
+Return JSON: {"claims": [{"claim": "short quote", "project": "name"}]${question ? ', "answers_question": true or false' : ''}}` }], true);
+    const claims = (Array.isArray(step1.claims) ? step1.claims : []).filter(x => x && x.claim).slice(0, 6);
+    const bad = [];
+    for (const cl of claims) {
+      const p = String(cl.project || 'none').toLowerCase();
+      const key = p.split(/\s+/)[0];
+      const source = p === 'company' || p === 'none' || !key
+        ? this.companies[ws].profile
+        : (lines.find(l => l.toLowerCase().includes(key)) || this.companies[ws].profile);
+      const v = await this.ask(ws, 'chief', [{ role: 'user', content:
+`SOURCE: ${source}
+CLAIM: ${cl.claim}
+Is every detail of the CLAIM stated in, or directly implied by, the SOURCE? Details such as hardware, devices, numbers, accuracy, features, clients, places and results must appear in the SOURCE. General skills listed in the SOURCE (for example "we build chatbots") count as supported.
+Return JSON: {"supported": true or false, "detail": "the unsupported detail, if any"}` }], true).catch(() => ({ supported: true }));
+      if (v.supported === false) bad.push({ claim: String(cl.claim).slice(0, 140), project: cl.project, detail: rules.fixText(v.detail || '').slice(0, 120) });
+    }
+    return { bad, offTopic: question ? step1.answers_question === false : false, checked: claims.length };
   }
 
   // Local translation of a draft (Urdu or Arabic). Adds a new draft; the English one stays as it is.

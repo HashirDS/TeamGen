@@ -1,6 +1,6 @@
 # TeamX
 
-**Version 0.4.0** (see [Changelog](#changelog)). Repository: https://github.com/datixai/teamx
+**Version 0.4.1** (see [Changelog](#changelog)). Repository: https://github.com/datixai/teamx
 
 A Windows desktop app that runs a team of local AI agents working as the strategic growth team for two companies, **Datix AI** and **XactGen**. Their one job: find clients, engage them on social media, schedule posts and keep every lead tracked. All thinking runs on local models (Ollama on the office GPU), routed through OmniRoute.
 
@@ -154,6 +154,12 @@ All development and runtime use the local models. Claude plans and reviews; bulk
 Developed by Datix AI.
 
 ## Changelog
+
+### 0.4.1 (2026-11-26)
+- Ahmed's detail check: every claim about our work is listed, then checked against only that project's line in the portfolio, so wrong details (hardware, numbers, features, clients) are caught, not just invented projects
+- Replies must answer what the person asked; off-topic replies are corrected or blocked
+- General opening lines about the world are not treated as claims; Datix profile now says chatbots can answer from your own documents (XAI Desktop)
+- OmniRoute starts as its own Windows process (start-omniroute.cmd), so it keeps running after a Claude session ends
 
 ### 0.4.0 (2026-11-25)
 - Writing playbooks (docs/playbooks: outreach, posts, replies) adapted from awesome-omni-skills (MIT); every agent follows the ones for its job and Ahmed reviews drafts against them

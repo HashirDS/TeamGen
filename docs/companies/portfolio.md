@@ -21,7 +21,7 @@ Main focus (2025-2026): **AI products, computer vision, edge AI / IoT / embedded
 - **Raspberry Pi thermal card printer** (public): offline card database, Flask dashboard, prints in under five seconds.
 
 ## Local LLM and desktop apps
-- **XAI Desktop** (own product): Windows AI assistant running only on local models (Ollama): chat, files, tools, MCP connectors, project knowledge.
+- **XAI Desktop** (own product): Windows AI assistant running only on local models (Ollama): chat, files, tools, MCP connectors, project knowledge (answers from your own documents and folders).
 - **Datex** (own product): LaTeX writing studio for Windows with built-in TeX engine, PDF viewer, AI writing help, Word export and live co-editing.
 - **TeamX** (own product): this multi-agent growth team.
 - **TypeX** (own product): offline typing tutor with 49 guided lessons and games.
