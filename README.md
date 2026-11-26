@@ -24,7 +24,11 @@ Run the team (button, or automatic every N hours)
 - Archivist: indexes allowed folders read-only (text, code, Markdown, HTML, CSV and more), embeddings with `nomic-embed-text`, incremental (unchanged files are not embedded again).
 - Why Node instead of a Python LangGraph sidecar: same pattern (supervisor, tools, saved state, human approval pause) without shipping a second runtime; LangGraph can still be added later if needed. Research: [docs/RESEARCH.md](docs/RESEARCH.md), GitHub survey: [docs/REPOS.md](docs/REPOS.md), company profiles: [docs/companies](docs/companies).
 
-## Run it
+## Install (Windows)
+
+Run `distTeamX Setup <version>.exe` (silent: add `/S`). It installs for the current user to `%LOCALAPPDATA%ProgramsTeamX` with Start menu and desktop shortcuts. Data stays in `%APPDATA%TeamX` (settings, encrypted gateway key, company data, audit log), so updates keep everything. Build a new installer with `npm run dist` (runs the tests first). Start OmniRoute first if the gateway is on (`C:Claud AIomniroutestart-omniroute.cmd`); without it TeamX falls back to Ollama.
+
+## Run it (development)
 
 ```
 npm install
@@ -159,6 +163,7 @@ Developed by Datix AI.
 - Ahmed's detail check: every claim about our work is listed, then checked against only that project's line in the portfolio, so wrong details (hardware, numbers, features, clients) are caught, not just invented projects
 - Replies must answer what the person asked; off-topic replies are corrected or blocked
 - General opening lines about the world are not treated as claims; Datix profile now says chatbots can answer from your own documents (XAI Desktop)
+- Installable Windows app: NSIS installer (TeamX Setup 0.4.1.exe), TeamX icon, Start menu and desktop shortcuts, one window at a time; installed on the office PC
 - OmniRoute starts as its own Windows process (start-omniroute.cmd), so it keeps running after a Claude session ends
 
 ### 0.4.0 (2026-11-25)

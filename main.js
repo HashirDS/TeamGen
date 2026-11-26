@@ -273,6 +273,9 @@ function selfShot() {
   });
 }
 
+// One TeamX at a time: opening it again brings the existing window to the front.
+if (!process.env.TEAMX_SHOT && !process.env.TEAMX_GATEWAY_SETUP && !app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
 app.whenReady().then(async () => {
   loadStore();
   if (process.env.TEAMX_GATEWAY_SETUP) {
