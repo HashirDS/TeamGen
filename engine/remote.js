@@ -28,7 +28,7 @@ function tailscaleIp(ifaces = os.networkInterfaces()) {
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 const HEADERS = {
-  'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'",
   'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store'
 };
 const MAX_BODY = 64 * 1024, MAX_FAILS = 10, FAIL_WINDOW = 10 * 60e3, BLOCK_MS = 15 * 60e3;
@@ -70,7 +70,7 @@ function createHandler(deps, { allowedHosts }) {
       paused: deps.isPaused(), busy: deps.isBusy(),
       counts: { approvals: open.length, blocked: open.filter(a => a.status === 'Blocked').length,
         newLeads: (d.leads || []).filter(l => l.stage === 'New').length, messages: inbox.filter(m => m.status === 'New').length },
-      approvals: open.slice(0, 50).map(a => ({ id: a.id, kind: a.kind, platform: a.platform, title: a.title, text: a.text, status: a.status, review: a.review || '', level: a.level, agent: a.agent, url: a.url || '', at: a.at || '', demo: !!a.demo })),
+      approvals: open.slice(0, 50).map(a => ({ id: a.id, kind: a.kind, platform: a.platform, title: a.title, text: a.text, status: a.status, review: a.review || '', level: a.level, agent: a.agent, url: a.url || '', messageId: a.messageId || '', at: a.at || '', demo: !!a.demo })),
       messages: inbox.slice(0, 50).map(m => ({ id: m.id, platform: m.platform, type: m.type, from: m.from, text: m.text, status: m.status, draft: m.draft || '', at: m.at || '', demo: !!m.demo })),
       leads: (d.leads || []).slice(0, 80).map(l => ({ id: l.id, name: l.name, org: l.org, platform: l.platform, need: l.need, why: l.why || '', score: l.score, stage: l.stage, next: l.next, demo: !!l.demo })),
       activity: (d.activity || []).slice(0, 40).map(a => ({ agent: a.agent, text: a.text, at: a.at || '' })),
