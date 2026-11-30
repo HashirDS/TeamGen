@@ -31,3 +31,9 @@ Posts or comments asking for: a website or app, a dashboard or report automation
 - Which accounts exist (LinkedIn page, Facebook page, Instagram, TikTok).
 - Decided: same services as Datix AI. Leads go to whichever company found them first (see README, Lead split rule).
 - Prices or packages the agents may mention (default: never mention prices).
+
+## Contact (confirmed 2026-11-30)
+- Email: xactgen@gmail.com
+- Phone and WhatsApp: +92 304 9111104 (0304 9111104 in Pakistan)
+
+Agents may give these to people who ask, and use them in sign-offs. The rules block every other email address and phone number in drafts.

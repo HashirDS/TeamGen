@@ -157,3 +157,12 @@ test('Datix may share its own email and number, never anyone else\'s', () => {
   assert.ok(t('WhatsApp 0340 8226347', companies.xactgen).length, 'XactGen cannot use the Datix number');
   assert.match(companies.datix.profile, /contact@datixai\.com/);
 });
+
+test('XactGen may share its own email and number, and not the Datix ones', () => {
+  const t = (text, co) => rules.check({ kind: 'Comment reply', platform: 'Facebook', text }, co).problems;
+  assert.deepStrictEqual(t('Email xactgen@gmail.com or WhatsApp 0304 9111104.', companies.xactgen), []);
+  assert.deepStrictEqual(t('Call +92 304 9111104.', companies.xactgen), []);
+  assert.ok(t('Email contact@datixai.com', companies.xactgen).length, 'XactGen cannot give the Datix email');
+  assert.ok(t('WhatsApp 0304 9111104', companies.datix).length, 'Datix cannot give the XactGen number');
+  assert.match(companies.xactgen.profile, /xactgen@gmail.com/);
+});

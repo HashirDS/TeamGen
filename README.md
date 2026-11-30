@@ -181,11 +181,12 @@ Developed by Datix AI.
 ## Changelog
 
 ### 0.4.3 (2026-11-30)
+- XactGen AI contact details (xactgen@gmail.com, WhatsApp +92 304 9111104); each company may only use its own
 - Datix AI contact details in its profile (contact@datixai.com, WhatsApp +92 340 8226347); drafts may include the company's own email and number, every other email or number is still blocked
 - Phone API v2: one key per company (an owner never sees the other company), lead stages, agents on or off and models per company from the phone
 - Tuned for one 16 GB GPU: every agent uses gpt-oss:20b (12.7 GB, all on the GPU), so no model reloads in the middle of a meeting; existing settings move over once. Fixed 8K context and a 30 minute keep-alive
 - Fewer model calls: drafts that make no claim about our work skip the fact check; all claims of a draft are checked in one call instead of one call each
-- 32 automated tests
+- 33 automated tests
 
 ### 0.4.2 (2026-11-27)
 - Phone access: manage both companies from a phone over Tailscale (approve, edit, reject, leads, activity, start a meeting, stop all), off by default, secret key, audit logged
