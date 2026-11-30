@@ -144,7 +144,7 @@ test('16 GB GPU profile: one main model, fixed context, long keep-alive', () => 
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   const models = src.match(/models: \{([\s\S]*?)\n    \}/)[1];
   assert.ok(!/qwen2\.5-coder|qwen3-coder/.test(models), 'no second big model in the defaults');
-  assert.match(src, /modelProfile: 2/);
+  assert.match(src, /modelProfile: 3/);
 });
 
 test('Datix may share its own email and number, never anyone else\'s', () => {

@@ -25,7 +25,7 @@ const COMPANY_DOCS = () => path.join(APP_DIR, 'docs', 'companies');
 const DEFAULTS = {
   settings: {
     ollamaUrl: 'http://127.0.0.1:11434',
-    theme: 'dark',
+    theme: 'light',
     models: {
       // One model for every agent: on a 16 GB GPU a second big model cannot stay loaded next to gpt-oss:20b,
       // so mixing models reloads the GPU in the middle of a meeting.
@@ -34,7 +34,7 @@ const DEFAULTS = {
     },
     embedModel: 'nomic-embed-text',
     numCtx: 8192,
-    modelProfile: 2,
+    modelProfile: 3,
     autonomy: { posts: 1, commentReplies: 1, dmReplies: 1, linkedinOutreach: 0 },
     autoRunHours: 0,
     // OpenAI-compatible model gateway (OmniRoute). Off by default: TeamX then talks to Ollama directly.
@@ -55,8 +55,10 @@ let win = null, db = null, knowledge = null, engine = null, audit = null, contac
 const streams = new Map();
 
 function loadStore() {
+  let savedProfile = 3; // a fresh install already has the current profile
   try {
     const s = JSON.parse(fs.readFileSync(STORE_FILE(), 'utf8'));
+    savedProfile = (s.settings || {}).modelProfile || 1; // read before the defaults are merged in
     store = { ...DEFAULTS, ...s, settings: { ...DEFAULTS.settings, ...(s.settings || {}),
       models: { ...DEFAULTS.settings.models, ...((s.settings || {}).models || {}) },
       keywords: { ...DEFAULTS.settings.keywords, ...((s.settings || {}).keywords || {}) },
@@ -66,9 +68,9 @@ function loadStore() {
   } catch { store = JSON.parse(JSON.stringify(DEFAULTS)); }
   store.settings.autonomy.linkedinOutreach = 0; // LinkedIn forbids automation of personal profiles
   // Profile 2 (16 GB GPU): agents that still use the old second model move to the main model, once.
-  if ((store.settings.modelProfile || 1) < 2) {
+  if (savedProfile < 3) { // 3: profile 2 was saved once without moving the models (bug in 0.4.3)
     for (const k of Object.keys(store.settings.models)) if (store.settings.models[k] === 'qwen2.5-coder:14b') store.settings.models[k] = 'gpt-oss:20b';
-    store.settings.modelProfile = 2;
+    store.settings.modelProfile = 3;
   }
   llm.tune({ numCtx: +store.settings.numCtx || 8192 });
 }

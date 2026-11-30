@@ -1,6 +1,6 @@
 # TeamX
 
-**Version 0.4.3** (see [Changelog](#changelog)). Repository: https://github.com/datixai/teamx
+**Version 0.5.0** (see [Changelog](#changelog)). Repository: https://github.com/datixai/teamx
 
 A Windows desktop app that runs a team of local AI agents working as the strategic growth team for two companies, **Datix AI** and **XactGen**. Their one job: find clients, engage them on social media, schedule posts and keep every lead tracked. All thinking runs on local models (Ollama on the office GPU), routed through OmniRoute.
 
@@ -194,6 +194,13 @@ All development and runtime use the local models. Claude plans and reviews; bulk
 Developed by Datix AI.
 
 ## Changelog
+
+### 0.5.0 (2026-11-30)
+- New calm design for the desktop app, in the style of the Codex app: slim icon rail, a light sidebar with the company switcher, New meeting, a "Needs you" list (blue dots) and the team with live status; Home asks "What should the team work on?" with suggestions and a composer that starts a meeting
+- Light theme by default (matching dark theme in Settings); Inter type bundled; black pill buttons, hairline borders, calm grey text on every screen
+- Phone app main buttons and active tab follow the same monochrome style
+- Fixes: every screen opens at the top; installs that still had a second model for the Archivist or Lead Desk now move to gpt-oss:20b (the earlier move never ran for existing installs)
+- 44 automated tests
 
 ### 0.4.3 (2026-11-30)
 - Contacts: import any scraper file (CSV, Excel, JSON; any columns), clean phones and emails, fill gaps, merge duplicates, score, ready WhatsApp and email messages that a person sends, export lists; interested contacts become leads

@@ -28,3 +28,9 @@ test('LinkedIn personal outreach is locked to Draft in main process', () => {
   const src = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
   assert.match(src, /linkedinOutreach = 0/);
 });
+
+test('old installs move to the one-model profile once (defaults must not hide the old setting)', () => {
+  const src = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
+  assert.match(src, /savedProfile = \(s\.settings \|\| \{\}\)\.modelProfile \|\| 1/, 'the saved profile is read before defaults are merged');
+  assert.match(src, /if \(savedProfile < 3\)/);
+});

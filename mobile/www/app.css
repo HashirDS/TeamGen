@@ -5,6 +5,7 @@
 
 :root {
   --accent: #5e5ce6; --accent-soft: rgba(94, 92, 230, .12);
+  --cta: #0d0d0d; --on-cta: #ffffff; /* main buttons: monochrome, like the desktop app */
   --bg: #f2f2f7; --surface: #ffffff; --surface-2: #f7f7fa; --fill: rgba(118, 118, 128, .12);
   --text: #000; --text-2: rgba(60, 60, 67, .6); --text-3: rgba(60, 60, 67, .3); --sep: rgba(60, 60, 67, .18);
   --green: #34c759; --red: #ff3b30; --orange: #ff9500; --yellow: #ffcc00; --blue: #007aff;
@@ -19,6 +20,7 @@
     --text: #fff; --text-2: rgba(235, 235, 245, .6); --text-3: rgba(235, 235, 245, .3); --sep: rgba(84, 84, 88, .6);
     --green: #30d158; --red: #ff453a; --orange: #ff9f0a; --blue: #0a84ff;
     --bar: rgba(22, 22, 24, .78); --shadow: 0 8px 30px rgba(0, 0, 0, .5); --accent-soft: rgba(94, 92, 230, .24);
+    --cta: #ececec; --on-cta: #0d0d0d;
   }
 }
 body.co-xactgen { --accent: #0fa3b1; --accent-soft: rgba(15, 163, 177, .14); }
@@ -97,7 +99,7 @@ button.row:active, .row.tap:active { background: var(--fill); }
 .field input { flex: 1; min-width: 0; background: var(--fill); border: 0; border-radius: 11px; padding: 11px 13px; outline: none; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 12px; padding: 12px 16px; font-weight: 600; font-size: 16px; background: var(--fill); color: var(--accent); }
 .btn:active { opacity: .7; transform: scale(.98); }
-.btn.fill { background: var(--accent); color: #fff; }
+.btn.fill { background: var(--cta); color: var(--on-cta); border-radius: 999px; }
 .btn.red { color: var(--red); }
 .btn.green { background: var(--green); color: #fff; }
 .btn.redfill { background: var(--red); color: #fff; }
@@ -139,7 +141,7 @@ button.row:active, .row.tap:active { background: var(--fill); }
   background: var(--bar); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px); border-top: .5px solid var(--sep);
 }
 .tabbar button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10.5px; font-weight: 600; color: var(--text-3); position: relative; padding-top: 2px; }
-.tabbar button.on { color: var(--accent); }
+.tabbar button.on { color: var(--text); }
 .tabbar button svg.i { width: 25px; height: 25px; }
 .tabbar em { position: absolute; top: -2px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--red); color: #fff; font: 600 12px/18px Inter, sans-serif; font-style: normal; }
 

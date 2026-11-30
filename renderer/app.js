@@ -70,41 +70,74 @@ Live state: ${d.inbox.filter(m => m.status === 'New').length} new inbox messages
 /* ---------- views ---------- */
 const V = {};
 
+const ICO = {
+  approve: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.7 2.7L16.5 9.5"/></svg>',
+  inbox: '<svg class="i" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>',
+  leads: '<svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.6 3-5.6 6-5.6s5.4 2 6 5.6"/></svg>',
+  cal: '<svg class="i" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>',
+  search: '<svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>',
+  phone: '<svg class="i" viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"/></svg>',
+  up: '<svg class="i" viewBox="0 0 24 24"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg>',
+  stop: '<svg class="i" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>'
+};
+const VIEW_TITLE = { home: 'Home', approvals: 'Approvals', inbox: 'Inbox', leads: 'Leads', contacts: 'Contacts', prospects: 'Prospects', proposals: 'Proposals', calendar: 'Calendar', chief: 'Chief', knowledge: 'Knowledge', audit: 'Audit log', settings: 'Settings' };
+
+// Home: one question, what needs you, and a composer that starts a meeting (calm, Codex-like layout).
 V.home = () => {
-  const d = D(), paused = state.store.paused, st = d.status || {};
-  const appr = d.approvals.filter(open);
-  const lastRun = d.runs[0];
-  const seat = p => {
-    const working = p.hats.find(h => (st[h] || {}).state === 'working');
-    const task = working ? st[working].task : p.id === 'knowledge' ? `${d.knowledge.files} files known, ${d.leads.filter(l => l.stage === 'New').length} new leads` : p.id === 'bizdev' ? (n => `${n} prospect${n === 1 ? '' : 's'} waiting`)((d.prospects || []).filter(x => x.status === 'New').length) : 'Waiting for the next meeting';
-    const cls = paused ? 'stop' : working ? 'working' : 'idle';
-    return `<div class="seat ${p.seat} ${cls}" data-person="${p.id}">
-      <div class="bubble">${esc(task.length > 90 ? task.slice(0, 88) + '...' : task)}${working ? '<span class="typing"><i></i><i></i><i></i></span>' : ''}</div>
-      <div class="chair"><div class="pav" style="--c:${p.color}">${p.name[0]}<i class="ring"></i></div></div>
-      <div class="plate"><b>${p.name}</b><small>${esc(p.title)}</small>
-        <span class="hats">${p.hats.map(h => `<em>${esc(AGENTS[h].name)}</em>`).join('')}</span>
-        <span class="pst"><span class="dot"></span>${paused ? 'Stopped' : working ? 'Working' : 'Idle'}${p.id === 'chief' ? ' · ' + esc(state.store.settings.models.chief) : ''}</span></div>
-    </div>`;
-  };
-  return `
-  <div class="hero ${state.ws}"><div class="co-logo"><img src="${LOGOS[state.ws]}" alt="${esc(co().name)}"></div>
-    <div style="flex:1"><h2>${esc(co().name)} growth cabinet</h2><p>${esc(nameOf('chief'))} chairs the table. The team works, ${esc(nameOf('chief'))} reviews, you approve. Nothing is sent without you.</p></div>
-    <div class="run-box"><input id="goalIn" placeholder="Agenda for this meeting (optional)" ${d.busy ? 'disabled' : ''}><button class="btn ${d.busy ? '' : 'primary'}" id="runBtn" ${d.busy || paused ? 'disabled' : ''}>${d.busy ? 'Cabinet in session...' : '&#9654; Start meeting'}</button></div></div>
-  <div class="kpis">
-    <div class="kpi"><small>Leads in pipeline</small><b>${d.leads.filter(l => !['Won', 'Lost'].includes(l.stage)).length}</b><span class="trend">${d.leads.filter(l => l.stage === 'New').length} new</span></div>
-    <div class="kpi"><small>Waiting for your approval</small><b>${appr.length}</b><span class="trend">${appr.filter(a => a.status === 'Blocked').length} blocked by rules</span></div>
-    <div class="kpi"><small>Prospects found</small><b>${(d.prospects || []).filter(x => x.status !== 'Dismissed').length}</b><span class="trend">${(d.prospects || []).filter(x => x.status === 'Briefed').length} briefed</span></div>
-    <div class="kpi"><small>Last meeting</small><b style="font-size:15px;margin-top:8px">${lastRun ? esc(ago({ at: lastRun.started })) : 'Never'}</b><span class="trend">${lastRun ? esc((lastRun.error ? 'Error: ' + lastRun.error : lastRun.summary).slice(0, 60)) : 'Press Start meeting'}</span></div>
-  </div>
-  <div class="grid2">
-    <div class="card cab-card"><div class="cabinet ${d.busy ? 'live' : ''}">
-      <div class="table"><div class="table-top"><img src="${LOGOS[state.ws]}" alt=""><span>${esc(co().name)}</span></div></div>
-      <svg class="links"></svg>
-      ${people().map(seat).join('')}
-    </div></div>
-    <div class="card"><h3>Meeting minutes</h3><div class="feed">${d.activity.slice(0, 60).map(a => `<div class="it">${av(a.agent, 26)}<div><p>${esc(a.text)}</p><small>${esc(who(a.agent))} · ${esc(ago(a))}</small></div></div>`).join('') || '<div class="empty">No activity yet</div>'}</div></div>
+  const d = D(), paused = state.store.paused, chief = nameOf('chief');
+  const appr = d.approvals.filter(open), blocked = appr.filter(a => a.status === 'Blocked').length;
+  const newMsgs = d.inbox.filter(m => m.status === 'New').length, newLeads = d.leads.filter(l => l.stage === 'New').length;
+  const prospects = (d.prospects || []).filter(x => x.status === 'New').length, contactsNew = (d.contactCount || {}).new || 0;
+  const pill = paused ? '<span class="state-pill stop"><i></i>All agents stopped</span>' : d.busy ? `<span class="state-pill busy"><i></i>${esc(chief)} and the team are working</span>` : `<span class="state-pill ok"><i></i>${esc(chief)} and the team are ready</span>`;
+  const sug = (icon, html, attrs) => `<div class="sug" ${attrs}><span class="si">${icon}</span><span>${html}</span></div>`;
+  const items = [
+    appr.length ? sug(ICO.approve, `<b>${appr.length} draft${appr.length === 1 ? '' : 's'}</b> waiting for your approval${blocked ? `, ${blocked} blocked by the rules` : ''}`, 'data-view="approvals"') : '',
+    newMsgs ? sug(ICO.inbox, `<b>${newMsgs} new message${newMsgs === 1 ? '' : 's'}</b> from your pages`, 'data-view="inbox"') : '',
+    newLeads ? sug(ICO.leads, `<b>${newLeads} new lead${newLeads === 1 ? '' : 's'}</b> to qualify`, 'data-view="leads"') : '',
+    contactsNew ? sug(ICO.phone, `<b>${contactsNew} imported contact${contactsNew === 1 ? '' : 's'}</b> not contacted yet`, 'data-view="contacts"') : '',
+    prospects ? sug(ICO.search, `<b>${prospects} prospect${prospects === 1 ? '' : 's'}</b> waiting for a brief`, 'data-view="prospects"') : '',
+    `<button class="sug sugbtn" id="planWeek"><span class="si">${ICO.cal}</span><span>Plan this week's posts for every platform</span></button>`
+  ].filter(Boolean).slice(0, 5).join('');
+  const last = d.runs[0];
+  return `<div class="home">
+    <div class="hero-ic"><img src="${LOGOS[state.ws]}" alt="${esc(co().name)}"></div>
+    <h1>What should the team work on?</h1>
+    <p class="sub">${esc(chief)} plans, the team drafts, ${esc(chief)} reviews, and you approve. Nothing leaves ${esc(co().name)} without you.</p>
+    ${pill}
+    <div class="sugs-list">${items}</div>
+    <div class="composer">
+      <textarea id="goalIn" placeholder="Give ${esc(chief)} an agenda, or leave it empty for a normal meeting" ${d.busy || paused ? 'disabled' : ''}></textarea>
+      <div class="bar">
+        <span class="tagbtn" data-view="chief">${ICO.inbox}Ask ${esc(chief)} instead</span>
+        ${last ? `<span class="muted small">Last meeting ${esc(ago({ at: last.started }))}${last.error ? ': stopped' : ''}</span>` : ''}
+        <div class="spacer"></div>
+        <button class="send" id="runBtn" title="${d.busy ? 'The team is working' : 'Start meeting'}" ${d.busy || paused ? 'disabled' : ''}>${d.busy ? ICO.stop : ICO.up}</button>
+      </div>
+    </div>
+    <div class="home-foot"><h3>Recent activity</h3>
+      <div class="feed">${d.activity.slice(0, 8).map(a => `<div class="it">${av(a.agent, 26)}<div><p>${esc(a.text)}</p><small>${esc(who(a.agent))} · ${esc(ago(a))}</small></div></div>`).join('') || '<div class="empty">No activity yet. Start the first meeting above.</div>'}</div>
+    </div>
   </div>`;
 };
+
+// Sidebar: what needs the owner (blue dots, like unread) and the team with live status.
+function renderSide() {
+  const d = D(), st = d.status || {}, paused = state.store.paused;
+  $('#coName').textContent = co().name;
+  $('#coLogo').src = LOGOS[state.ws];
+  const needs = [
+    ...d.approvals.filter(open).slice(0, 6).map(a => `<div class="side-item" data-view="approvals"><span class="t">${esc(a.title)} <i>${esc(a.platform)}</i></span><span class="bd ${a.status === 'Blocked' ? 'red' : ''}"></span></div>`),
+    ...d.inbox.filter(m => m.status === 'New').slice(0, 4).map(m => `<div class="side-item" data-view="inbox"><span class="t">${esc(m.from)} <i>${esc(m.platform)}</i></span><span class="bd"></span></div>`),
+    ...d.leads.filter(l => l.stage === 'New').slice(0, 3).map(l => `<div class="side-item" data-view="leads"><span class="t">${esc(l.name)} <i>new lead</i></span><span class="bd"></span></div>`)
+  ];
+  $('#sideNeeds').innerHTML = needs.join('') || '<div class="side-empty">All caught up</div>';
+  $('#sideTeam').innerHTML = people().map(p => {
+    const working = p.hats.find(h => (st[h] || {}).state === 'working');
+    return `<div class="side-item" data-person="${p.id}" title="${esc(working ? st[working].task : p.title)}"><span class="pdot ${paused ? 'stop' : working ? 'working' : ''}"></span><span class="t">${esc(p.name)} <i>${esc(p.title)}</i></span></div>`;
+  }).join('');
+  const crumb = $('#crumb');
+  if (crumb) crumb.innerHTML = `${esc(VIEW_TITLE[state.view] || '')} <span>· ${esc(co().name)}</span>`;
+}
 
 V.prospects = () => {
   const list = (D().prospects || []).filter(p => p.status !== 'Dismissed');
@@ -386,6 +419,7 @@ function render() {
   document.body.className = state.store.settings.theme;
   const nc = $('#navChief'); if (nc) nc.textContent = 'Talk to ' + nameOf('chief');
   counts();
+  renderSide();
   const log = $('#chatLog'); if (log) log.scrollTop = log.scrollHeight;
   drawLinks();
 }
@@ -400,11 +434,13 @@ function drawLinks() {
 }
 window.addEventListener('resize', drawLinks);
 async function go(v) {
+  const changed = state.view !== v;
   state.view = v; await load();
   if (v === 'audit') state.audit = await api.call('audit:get', state.ws);
   if (v === 'contacts') await loadContacts();
   if (v === 'settings') state.remote = await api.call('remote:status').catch(() => null);
   render();
+  if (changed) $('#view').scrollTop = 0; // a new screen always opens at the top
 }
 window.__teamx = { go, lastReply: () => { const m = state.chat[state.ws]; return m.length ? m[m.length - 1].content : ''; }, send: t => chiefSend(t) };
 
@@ -446,8 +482,12 @@ async function runTeam(goal) {
 }
 
 document.addEventListener('click', async e => {
+  if (!e.target.closest('#wsSwitch,#coBtn')) { const m = $('#wsSwitch'); if (m) m.classList.add('hidden'); }
   const t = e.target.closest('[data-view],[data-ws],[data-agent],[data-person],[data-dismiss],[data-copy],[data-href],[data-sug],[data-act],[data-stage],[data-msg],[data-lv],[data-rmf],[data-copen],[data-cmark],[data-ccopy],[data-cwa],[data-cmail],[data-cexport],[data-cpage],button');
   if (!t || t.disabled) return;
+  if (t.id !== 'coBtn' && !t.closest('#wsSwitch')) $('#wsSwitch').classList.add('hidden');
+  if (t.id === 'coBtn') { $('#wsSwitch').classList.toggle('hidden'); return; }
+  if (t.id === 'newMeeting') { await go('home'); const g = $('#goalIn'); if (g) g.focus(); return; }
   if (t.dataset.view) return go(t.dataset.view);
   if (await contactsAction(t)) return;
   if (t.dataset.ws) { state.ws = t.dataset.ws; state.inboxSel = null; state.copen = null; state.cq.page = 0; await save({ workspace: state.ws }); await load(); if (state.view === 'contacts') await loadContacts(); return render(); }
@@ -497,7 +537,6 @@ document.addEventListener('click', async e => {
 document.addEventListener('keydown', e => {
   if (e.target.id === 'chatIn' && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); const v = e.target.value; e.target.value = ''; chiefSend(v); }
   if (e.target.id === 'kq' && e.key === 'Enter') $('#kSearch').click();
-  if (e.target.id === 'goalIn' && e.key === 'Enter') $('#runBtn').click();
 });
 document.addEventListener('change', async e => {
   const t = e.target;
@@ -573,3 +612,5 @@ function tick() { $('#clock').textContent = new Date().toLocaleString(undefined,
   setTimeout(() => $('#splash').classList.add('out'), 1400);
   setTimeout(() => $('#splash').remove(), 2000);
 })();
+
+document.addEventListener('keydown', e => { if (e.target && e.target.id === 'goalIn' && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); const b = $('#runBtn'); if (b && !b.disabled) b.click(); } });
