@@ -1,6 +1,6 @@
 # TeamX
 
-**Version 0.4.1** (see [Changelog](#changelog)). Repository: https://github.com/datixai/teamx
+**Version 0.4.2** (see [Changelog](#changelog)). Repository: https://github.com/datixai/teamx
 
 A Windows desktop app that runs a team of local AI agents working as the strategic growth team for two companies, **Datix AI** and **XactGen**. Their one job: find clients, engage them on social media, schedule posts and keep every lead tracked. All thinking runs on local models (Ollama on the office GPU), routed through OmniRoute.
 
@@ -23,6 +23,16 @@ Run the team (button, or automatic every N hours)
 - Guard rails in code, not just prompts: agents can only use their own tools and platforms; leads can only be added from a real inbox message; LinkedIn outreach is always Level 0; Stop all agents aborts the running model call.
 - Archivist: indexes allowed folders read-only (text, code, Markdown, HTML, CSV and more), embeddings with `nomic-embed-text`, incremental (unchanged files are not embedded again).
 - Why Node instead of a Python LangGraph sidecar: same pattern (supervisor, tools, saved state, human approval pause) without shipping a second runtime; LangGraph can still be added later if needed. Research: [docs/RESEARCH.md](docs/RESEARCH.md), GitHub survey: [docs/REPOS.md](docs/REPOS.md), company profiles: [docs/companies](docs/companies).
+
+## Phone access (manage both companies from anywhere)
+
+Settings, Phone access, On. TeamX then serves a small mobile page on this PC's **Tailscale address only** (port 8790), so it works from anywhere your phone has internet, and nobody on Wi-Fi or the internet can reach it.
+
+1. Install Tailscale on the phone and sign in with the same account as this PC.
+2. In TeamX Settings press **Copy link**, send it to your own phone, open it once, then delete the message. The phone keeps the key; the address bar does not.
+3. On the phone: switch company, approve, edit or reject drafts, see leads and activity, start a meeting, stop or resume all agents.
+
+Safety: off by default; a 32 character secret key on every request (stored encrypted by Windows); Host header check; 10 wrong keys block that address for 15 minutes; only the same actions a human has on the desktop; every phone decision is in the audit log as "you (phone)". **New link** makes every old link stop working (use it if a phone is lost). Code: `engine/remote.js`, `renderer/mobile.*`.
 
 ## Install (Windows)
 
@@ -64,6 +74,16 @@ Needs Ollama running on this PC (or set the address in Settings). Tests: `npm te
 | 6 | **Lead Desk (optional, recommended)** | One CRM for both companies: dedupes leads from all platforms, scores them against our ideal client profile, sets follow-ups, prepares a daily lead report. | qwen2.5-coder:14b |
 
 The Chief is the user's "agent 5"; the Lead Desk is the suggested 6th member so lead data is not scattered across 4 social agents.
+
+**Each company has its own Chief and cabinet** (set in `engine/companies.js`, `team`):
+
+| Seat | Datix AI | XactGen AI |
+|------|----------|------------|
+| Chief | Ahmed | Ashir |
+| Business development (Scout, LinkedIn) | Ashir | Ahmed |
+| Facebook | Asar | Asar |
+| Instagram and TikTok | Seher | Saiqa |
+| Knowledge and CRM (Archivist, Lead Desk) | Kashif | Kashif |
 
 ## 2. Two companies, one app
 
@@ -145,6 +165,7 @@ The Chief can never raise a level; only we can, in Settings.
 ## 9. Things we need from you before Phase 1
 
 - XactGen profile drafted from xactgenai.com: [docs/companies/xactgen.md](docs/companies/xactgen.md) (confirm ideal clients). Lead split decided (section 2). Datix AI profile drafted from datixai.com: [docs/companies/datixai.md](docs/companies/datixai.md) (confirm ideal clients and which reviews belong to which company).
+- XactGen's own project list: [docs/companies/portfolio-xactgen.md](docs/companies/portfolio-xactgen.md). Built from xactgenai.com/projects and the live municipal sanitation portal (suthrakashmir.com, credited to XactGen); sensitive and learning projects are left out. Confirm whether the kids' tutor is XactGen only (its site) or joint with Datix AI (Datix LinkedIn page).
 - Which accounts exist: LinkedIn company pages, Facebook Pages, Instagram Business/Creator, TikTok Business, for each company.
 - The local folders the Archivist may read (e.g. `C:\Datix AI`).
 - Founder LinkedIn: https://www.linkedin.com/in/rajaahmedalikhan/ (personal profile, so Level 0 only: the LinkedIn agent drafts posts, comments, connection notes and DMs; the founder sends them). LinkedIn shows a sign-in wall to the app, so the profile is read from a "Save to PDF" export placed in `docs/companies/`.
@@ -158,6 +179,16 @@ All development and runtime use the local models. Claude plans and reviews; bulk
 Developed by Datix AI.
 
 ## Changelog
+
+### 0.4.2 (2026-11-27)
+- Phone access: manage both companies from a phone over Tailscale (approve, edit, reject, leads, activity, start a meeting, stop all), off by default, secret key, audit logged
+- Each company has its own Chief: Ahmed chairs the Datix AI cabinet, Ashir chairs the XactGen AI cabinet (Ahmed takes business development and Saiqa runs Instagram and TikTok there). Agents introduce themselves with their own company's names, and the cabinet, menu, Chief chat, Prospects and Proposals screens follow the company switch
+- Each company has its own project list: Datix AI uses docs/companies/portfolio.md, XactGen AI uses docs/companies/portfolio-xactgen.md, so XactGen drafts can no longer claim Datix AI work. XactGen's list has 21 real projects from xactgenai.com and the municipal sanitation portal; the XactGen profile now also lists RAG systems and model fine-tuning
+- Ahmed's detail check now matches each claim to the right project by its full name (before, "AI Tutor for Kids" was checked against SecretEye and "Model train" against Drone Metropolis, so true claims could be blocked)
+- Scout search no longer fails on words such as "c++" or "c#"; numeric HTML codes in job posts are decoded
+- Lead split rule in code for inbox leads: a person who is already a lead of the other company is not added, and the owner is told
+- A lead score can now be set to 0
+- 27 automated tests
 
 ### 0.4.1 (2026-11-26)
 - Ahmed's detail check: every claim about our work is listed, then checked against only that project's line in the portfolio, so wrong details (hardware, numbers, features, clients) are caught, not just invented projects

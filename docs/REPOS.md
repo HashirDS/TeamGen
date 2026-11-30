@@ -70,3 +70,16 @@ Avoid: social-auto-upload (uploads to TikTok and others by automating a logged-i
 - **pixel-agents** -> cabinet animation: working members bob and show typing dots, a moving line links Ahmed to whoever he assigned.
 - **translateJS** -> idea only. It translates pages through outside services, so TeamX translates drafts to Urdu or Arabic with the local model instead (private, free).
 - **awesome-llm-apps** (ai_email_gtm_outreach_agent, ai_email_gtm_reachout_agent): ideas noted: a separate research step that collects 2 to 4 real facts from the prospect's site before writing, and a writing style choice. Not taken: guessing personal email addresses (privacy and anti-spam risk).
+
+## F. Repos reviewed 2026-11-30
+
+All MIT. Reviewed for what helps TeamX on local models only. Plan built from this: [STRATEGY.md](STRATEGY.md) (draft for discussion).
+
+| Repo | What it is | Take | Skip |
+|------|-----------|------|------|
+| datixai/datix-lead-hunter (ours) | Python CLI: OpenStreetMap and Google Maps business leads, website check, email check, 0 to 100 score with reasons, Reddit intent, outreach drafts | Run as a background job; scoring by offer; email check; Reddit intent (official API); its message templates per business type (no AI needed) | Google Maps by default (against Google's terms; opt-in only) |
+| datixai/vibeshield (ours) | Security scanner for AI-built apps (secrets, open Supabase/Firebase, weak JWT, payments) | Scan our sites, TeamX and client work before handover; a product the agents can market | |
+| datixai/liftoff (ours) | Scores a skill repo out of 100 for launch readiness | A product the agents can market; launch checklist for our open-source releases | Not an agent inside TeamX |
+| msitarzewski/agency-agents | About 150 agent role files in divisions (marketing, sales, support, HR, finance, strategy) plus handoff templates | Condensed roles: Chief of Staff (escalate, brief, park), Email Strategist rules (consent, exit rules), Outbound Strategist (signals), Pipeline Analyst, Recruiter, HR Onboarding, Customer Success, Compliance; handoff template | Whole files (15 to 30 KB each, too long for a 20B model); China-market and game roles |
+| phuryn/product-engineering | 38 skills for building and shipping products | Strategy skills (beachhead segment, value proposition, growth loops), weekly retro, legal-pages (privacy policy needed for Meta and LinkedIn), work-humanizer | Code-shipping skills (not production work) |
+| aiagentwithdhruv/skills | 38 skills, mostly cloud services (Instantly, Apify, PandaDoc, Gmail) | Ideas: inbox labels (Action, Waiting, Reference), client onboarding after a win, welcome email, LLM lead classification, casual names in emails, phone notifications | ghost-browser (evades bot detection), upwork-apply (scrapes Upwork), skool-monitor, auto-sending replies, paid cloud services |

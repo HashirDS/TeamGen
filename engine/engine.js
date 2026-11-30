@@ -5,13 +5,19 @@ const { EventEmitter } = require('events');
 const rules = require('./rules');
 
 const AGENTS = {
-  chief: { person: 'Ahmed', name: 'Chief', job: 'supervise the team: plan tasks, review every draft, enforce the rules' },
-  archivist: { person: 'Kashif', name: 'Archivist', job: 'know our services, past projects and what worked; answer questions from the knowledge base and save useful notes', platforms: [] },
-  linkedin: { person: 'Ashir', name: 'LinkedIn Agent', job: 'grow the LinkedIn company page and find B2B clients; personal outreach is only drafted for a human to send', platforms: ['LinkedIn'] },
-  facebook: { person: 'Asar', name: 'Facebook Agent', job: 'run the Facebook page: posts, comment replies and Messenger replies to people who wrote first', platforms: ['Facebook'] },
-  social: { person: 'Seher', name: 'Insta + TikTok Agent', job: 'run Instagram and TikTok: reel and carousel ideas with captions, comment and DM replies', platforms: ['Instagram', 'TikTok'] },
-  leads: { person: 'Kashif', name: 'Lead Desk', job: 'keep the CRM clean: add real leads found in messages, score them against the ideal client, set next steps', platforms: [] },
-  scout: { person: 'Ashir', name: 'Scout', job: 'find businesses that need our services in public job posts and tech forums, read their public websites, and write a short brief plus a personal note that a human sends', platforms: [] }
+  chief: { seat: 'chief', name: 'Chief', job: 'supervise the team: plan tasks, review every draft, enforce the rules' },
+  archivist: { seat: 'knowledge', name: 'Archivist', job: 'know our services, past projects and what worked; answer questions from the knowledge base and save useful notes', platforms: [] },
+  linkedin: { seat: 'bizdev', name: 'LinkedIn Agent', job: 'grow the LinkedIn company page and find B2B clients; personal outreach is only drafted for a human to send', platforms: ['LinkedIn'] },
+  facebook: { seat: 'facebook', name: 'Facebook Agent', job: 'run the Facebook page: posts, comment replies and Messenger replies to people who wrote first', platforms: ['Facebook'] },
+  social: { seat: 'social', name: 'Insta + TikTok Agent', job: 'run Instagram and TikTok: reel and carousel ideas with captions, comment and DM replies', platforms: ['Instagram', 'TikTok'] },
+  leads: { seat: 'knowledge', name: 'Lead Desk', job: 'keep the CRM clean: add real leads found in messages, score them against the ideal client, set next steps', platforms: [] },
+  scout: { seat: 'bizdev', name: 'Scout', job: 'find businesses that need our services in public job posts and tech forums, read their public websites, and write a short brief plus a personal note that a human sends', platforms: [] }
+};
+// Default names per seat; each company can set its own in companies.js (team).
+const DEFAULT_TEAM = { chief: 'Ahmed', bizdev: 'Ashir', facebook: 'Asar', social: 'Seher', knowledge: 'Kashif' };
+const personOf = (company, agent) => {
+  const seat = (AGENTS[agent] || AGENTS.chief).seat;
+  return ((company && company.team) || {})[seat] || DEFAULT_TEAM[seat];
 };
 const WORKERS = ['archivist', 'linkedin', 'facebook', 'social', 'leads', 'scout'];
 const SOURCE_IDS = ['hn', 'remotive', 'remoteok', 'arbeitnow'];
@@ -46,11 +52,44 @@ function toolSchemas(agent) {
   });
 }
 
+// Portfolio lines look like "- Name (public): what it is". The name is the part before "(" or ":";
+// "Fisicora / AI Fitness Tracker" gives two aliases.
+const projectName = line => line.replace(/^- /, '').split(/[(:]/)[0].trim();
+const GENERIC = new Set(['ai', 'the', 'for', 'and', 'our', 'with', 'app', 'apps', 'system', 'project', 'own', 'client']);
+const sigWords = s => String(s).toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !GENERIC.has(w));
+// Find the one portfolio line a claim is about. Matches the whole name first, then shared distinctive words.
+// Returns null when nothing (or more than one line equally) fits, so the caller can fall back to the profile.
+function pickProject(lines, project) {
+  const p = String(project || '').toLowerCase().trim();
+  if (!p || p === 'company' || p === 'none') return null;
+  const entries = lines.map(line => ({ line, aliases: projectName(line).toLowerCase().split(/\s*\/\s*/).filter(Boolean) })).filter(e => e.aliases.length);
+  const exact = entries.find(e => e.aliases.includes(p));
+  if (exact) return exact.line;
+  let best = null, bestLen = 0;
+  for (const e of entries) for (const a of e.aliases) {
+    if (a.length >= 4 && (p.includes(a) || a.includes(p)) && a.length > bestLen) { best = e.line; bestLen = a.length; }
+  }
+  if (best) return best;
+  const want = new Set(sigWords(p));
+  let top = 0, hits = [];
+  for (const e of entries) {
+    const n = [...new Set(e.aliases.flatMap(sigWords))].filter(w => want.has(w)).length;
+    if (n > top) { top = n; hits = [e.line]; } else if (n && n === top) hits.push(e.line);
+  }
+  return hits.length === 1 ? hits[0] : null;
+}
+
 class Engine extends EventEmitter {
   // deps: { db, knowledge, chat, settings(), companies, paused() }
   constructor(deps) { super(); this.sources = require('./sources'); Object.assign(this, deps); this.busy = false; this.status = {}; }
 
   url() { return this.settings().ollamaUrl; }
+  // Each company has its own list of real projects (OUR PROJECTS), so one company never claims the other's work.
+  // A plain string is accepted too and then applies to every company.
+  portfolioFor(ws) {
+    const p = this.portfolio;
+    return (p && typeof p === 'object' ? p[ws] : p) || '';
+  }
   // Append-only audit trail (engine/audit.js). Long values are trimmed; nothing here is ever rewritten.
   log(ws, actor, type, data) {
     if (!this.audit) return;
@@ -72,7 +111,7 @@ class Engine extends EventEmitter {
 
   system(ws, agent) {
     const c = this.companies[ws];
-    return `You are ${AGENTS[agent].person}, the ${AGENTS[agent].name} in TeamX, the AI growth team of ${c.name} (${c.site}). Your job: ${AGENTS[agent].job}.
+    return `You are ${personOf(c, agent)}, the ${AGENTS[agent].name} in TeamX, the AI growth team of ${c.name} (${c.site}). Your job: ${AGENTS[agent].job}.
 Company: ${c.profile}
 Rules: Never use em dash or en dash characters. Never mention prices, discounts, contracts or client names. Never invent facts, numbers, people or results. Facebook and Instagram DMs only go to people who wrote first. LinkedIn personal messages are only drafted. Posts follow: real problem, what we build, result or pattern, call to action "${c.cta}". Write in clear, warm, professional English.${this.playbookFor(agent)}`;
   }
@@ -274,6 +313,16 @@ Call finish when done.` }];
         const m = d.inbox.find(x => x.id === a.source_message_id);
         if (!m) throw new Error('Leads must come from a real inbox message: give source_message_id');
         if (d.leads.some(l => l.sourceMessageId === m.id)) throw new Error('A lead for that message already exists');
+        // Lead split rule: a person who is already a lead of the other company stays with that company.
+        const who = String(a.name || m.from).trim().toLowerCase();
+        for (const w of Object.keys(this.companies)) {
+          if (w === ws) continue;
+          const other = this.db.get(w).leads.find(l => l.platform === m.platform && String(l.name || '').trim().toLowerCase() === who);
+          if (other) {
+            this.activity(ws, 'leads', `${a.name || m.from} (${m.platform}) is already a lead of ${this.companies[w].name}. Not added; ask the owner if both companies should talk to them.`);
+            throw new Error(`This person is already a lead of ${this.companies[w].name}. Do not contact them; the owner decides.`);
+          }
+        }
         const id = this.db.id('L');
         this.db.update(ws, x => x.leads.push({ id, name: String(a.name || m.from), org: String(a.org || ''), platform: m.platform, need: String(a.need || ''), why: String(a.why || ''), score: Math.max(0, Math.min(100, +a.score || 50)), stage: 'New', next: 'Reply and qualify', owner: agent, sourceMessageId: m.id, at: new Date().toISOString() }));
         this.activity(ws, 'leads', `New lead: ${a.name || m.from} (${m.platform}).`);
@@ -282,7 +331,7 @@ Call finish when done.` }];
       case 'update_lead': {
         const ok = this.db.update(ws, x => { const l = x.leads.find(y => y.id === a.id); if (!l) return false;
           if (['New', 'Contacted', 'Replied', 'Meeting', 'Won', 'Lost'].includes(a.stage)) l.stage = a.stage;
-          if (a.score != null) l.score = Math.max(0, Math.min(100, +a.score || l.score));
+          if (a.score != null && a.score !== '' && Number.isFinite(+a.score)) l.score = Math.max(0, Math.min(100, +a.score));
           if (a.next) l.next = String(a.next); return true; });
         if (!ok) throw new Error('No lead with that id');
         return 'Lead updated.';
@@ -374,7 +423,7 @@ Follow this playbook:
 ${this.playbooks && this.playbooks.replies || ''}
 TRUTH RULE: you may only mention past work that appears in OUR PROJECTS below, described as it is written there. Never say we already built exactly what they ask for unless that project is in the list. If nothing matches closely, mention the closest real project and say what carries over (for example "we have shipped YOLO detection on Raspberry Pi in FIRO").
 OUR PROJECTS:
-${this.portfolio || this.companies[ws].profile}
+${this.portfolioFor(ws) || this.companies[ws].profile}
 ${hits.length ? 'Extra notes from our files:\n' + hits.map(h => h.text.slice(0, 300)).join('\n---\n') + '\n' : ''}
 Post:
 ${post}
@@ -425,7 +474,7 @@ Also check the draft follows this playbook:
 ${this.playbookForKind(a.kind)}
 Most important: every claim about past work or experience ("we built", "we delivered", "a similar solution", "for a client") must match a project in OUR PROJECTS below, for the same kind of problem. Saying we built "a similar" system when no listed project does that is an invented claim. If a claim is not in the list, set ok to false and remove or correct it in improved_text.
 OUR PROJECTS:
-${this.portfolio || '(see company profile)'}
+${this.portfolioFor(ws) || '(see company profile)'}
 Draft:
 ${t}
 Return JSON: {"ok": true or false, "note": "one short sentence for the owner", "improved_text": "only if not ok: the corrected full text"}` }], true).catch(() => ({ ok: false, note: 'Review failed (model error)' }));
@@ -448,7 +497,7 @@ Return JSON: {"ok": true or false, "note": "one short sentence for the owner", "
         // Use the Chief's corrected text, or ask the writer to fix it once; if neither works, block it.
         let fixed = r.improved_text ? rules.check({ ...a, text: r.improved_text }, c) : null;
         if (!fixed || fixed.problems.length || fixed.text === text) {
-          const redo = await this.ask(ws, a.agent in AGENTS ? a.agent : 'chief', [{ role: 'user', content: `The Chief rejected this ${a.platform} ${a.kind.toLowerCase()}: "${r.note || 'not accurate'}". Rewrite it so every claim about our past work matches OUR PROJECTS exactly, word for word in its details; remove anything that does not.${question ? ` It must answer what they asked: "${question}"` : ''} Plain text only, reply with the final text.\nOUR PROJECTS:\n${this.portfolio || this.companies[ws].profile}\n\nDraft:\n${text}` }]).catch(() => '');
+          const redo = await this.ask(ws, a.agent in AGENTS ? a.agent : 'chief', [{ role: 'user', content: `The Chief rejected this ${a.platform} ${a.kind.toLowerCase()}: "${r.note || 'not accurate'}". Rewrite it so every claim about our past work matches OUR PROJECTS exactly, word for word in its details; remove anything that does not.${question ? ` It must answer what they asked: "${question}"` : ''} Plain text only, reply with the final text.\nOUR PROJECTS:\n${this.portfolioFor(ws) || this.companies[ws].profile}\n\nDraft:\n${text}` }]).catch(() => '');
           fixed = redo ? rules.check({ ...a, text: redo }, c) : null;
         }
         // A corrected draft must pass the Chief a second time, or it is blocked.
@@ -466,8 +515,8 @@ Return JSON: {"ok": true or false, "note": "one short sentence for the owner", "
   // whether the draft answers the question). Step 2 checks each claim against ONLY that project's portfolio line,
   // so details such as hardware, numbers, features and clients must appear in the source.
   async factCheck(ws, text, question) {
-    const lines = String(this.portfolio || '').split('\n').filter(Boolean);
-    const names = lines.map(l => l.replace(/^- /, '').split(/[(:]/)[0].trim()).filter(Boolean);
+    const lines = String(this.portfolioFor(ws)).split('\n').filter(Boolean);
+    const names = lines.map(projectName).filter(Boolean);
     const step1 = await this.ask(ws, 'chief', [{ role: 'user', content:
 `List every factual statement this draft makes about our company, our products or our past work. Ignore statements about the reader, questions, invitations, and general statements about the world or the customer's problem (for example "most cameras only record").
 For each, give "project": the name from this list it is about, or "company" for general facts about what we do, or "none".
@@ -479,11 +528,7 @@ Return JSON: {"claims": [{"claim": "short quote", "project": "name"}]${question 
     const claims = (Array.isArray(step1.claims) ? step1.claims : []).filter(x => x && x.claim).slice(0, 6);
     const bad = [];
     for (const cl of claims) {
-      const p = String(cl.project || 'none').toLowerCase();
-      const key = p.split(/\s+/)[0];
-      const source = p === 'company' || p === 'none' || !key
-        ? this.companies[ws].profile
-        : (lines.find(l => l.toLowerCase().includes(key)) || this.companies[ws].profile);
+      const source = pickProject(lines, cl.project) || this.companies[ws].profile;
       const v = await this.ask(ws, 'chief', [{ role: 'user', content:
 `SOURCE: ${source}
 CLAIM: ${cl.claim}
@@ -544,4 +589,4 @@ Return JSON: {"supported": true or false, "detail": "the unsupported detail, if 
   }
 }
 
-module.exports = { Engine, AGENTS, TOOLS, WORKERS };
+module.exports = { Engine, AGENTS, TOOLS, WORKERS, pickProject, personOf, DEFAULT_TEAM };

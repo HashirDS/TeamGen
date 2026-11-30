@@ -16,7 +16,7 @@ const cache = {}; // key -> { at, data }
 const strip = html => String(html || '')
   .replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<noscript[\s\S]*?<\/noscript>/gi, ' ')
   .replace(/<br\s*\/?>|<\/p>|<\/li>|<\/h\d>/gi, '\n').replace(/<[^>]+>/g, ' ')
-  .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(d+);/g, (_, n) => String.fromCodePoint(+n))
+  .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n))
   .replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
 
 async function getJson(url, timeoutMs = 45000) {
@@ -37,7 +37,7 @@ async function feed(source, url) {
 const STOP = new Set(['and', 'the', 'for', 'with', 'developer', 'engineer', 'senior', 'junior', 'remote']);
 const words = q => String(q || '').toLowerCase().split(/[^a-z0-9+#.]+/).filter(w => w.length > 1 && !STOP.has(w));
 // Relevance score: the phrase or its words in the title count most, then tags, then the description.
-const esc = k => k.replace(/[.*+?^${}()|[]\]/g, '\function relevance(x, q) {');
+const esc = k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const has = (str, k) => new RegExp('(^|[^a-z0-9])' + esc(k) + '($|[^a-z0-9])').test(str);
 function relevance(x, q) {
   const w = words(q), title = (x.title || '').toLowerCase(), tags = (x.tags || '').toLowerCase(), text = (x.text || '').toLowerCase();
@@ -131,4 +131,4 @@ async function readWebsite(url) {
   return { url: r.url, title: strip(title).slice(0, 150), description: strip(desc).slice(0, 300), text: strip(html).slice(0, 4000) };
 }
 
-module.exports = { search, readWebsite, SOURCES, strip, privateIp, robotsAllows };
+module.exports = { search, readWebsite, SOURCES, strip, privateIp, robotsAllows, relevance };

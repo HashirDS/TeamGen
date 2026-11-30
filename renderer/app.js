@@ -13,15 +13,19 @@ const AGENTS = {
   leads: { name: 'Lead Desk', role: 'CRM, scoring, follow-ups', color: '#16a34a', init: 'LD' },
   scout: { name: 'Scout', role: 'Finds prospects in job posts and forums', color: '#f59e0b', init: 'SC' }
 };
-// The cabinet: five members around the table, each wearing one or more agent hats.
-const PEOPLE = [
-  { id: 'ahmed', name: 'Ahmed', title: 'Chief', hats: ['chief'], color: '#a855f7', seat: 'head', view: 'chief' },
-  { id: 'ashir', name: 'Ashir', title: 'Business development', hats: ['scout', 'linkedin'], color: '#f59e0b', seat: 'left-top', view: 'prospects' },
-  { id: 'asar', name: 'Asar', title: 'Facebook', hats: ['facebook'], color: '#1877f2', seat: 'right-top', view: 'inbox' },
-  { id: 'seher', name: 'Seher', title: 'Instagram and TikTok', hats: ['social'], color: '#dd2a7b', seat: 'left-bottom', view: 'calendar' },
-  { id: 'kashif', name: 'Kashif', title: 'Knowledge and CRM', hats: ['archivist', 'leads'], color: '#16a34a', seat: 'right-bottom', view: 'leads' }
+// The cabinet: five seats around the table, each wearing one or more agent hats.
+// Who sits in each seat is set per company (companies.js, team), so each company has its own Chief.
+const SEATS = [
+  { id: 'chief', title: 'Chief', hats: ['chief'], color: '#a855f7', seat: 'head', view: 'chief' },
+  { id: 'bizdev', title: 'Business development', hats: ['scout', 'linkedin'], color: '#f59e0b', seat: 'left-top', view: 'prospects' },
+  { id: 'facebook', title: 'Facebook', hats: ['facebook'], color: '#1877f2', seat: 'right-top', view: 'inbox' },
+  { id: 'social', title: 'Instagram and TikTok', hats: ['social'], color: '#dd2a7b', seat: 'left-bottom', view: 'calendar' },
+  { id: 'knowledge', title: 'Knowledge and CRM', hats: ['archivist', 'leads'], color: '#16a34a', seat: 'right-bottom', view: 'leads' }
 ];
-const personOf = k => PEOPLE.find(p => p.hats.includes(k)) || PEOPLE[0];
+const DEFAULT_TEAM = { chief: 'Ahmed', bizdev: 'Ashir', facebook: 'Asar', social: 'Seher', knowledge: 'Kashif' };
+const people = () => { const t = (state.store && co().team) || {}; return SEATS.map(s => ({ ...s, name: t[s.id] || DEFAULT_TEAM[s.id] })); };
+const personOf = k => { const ps = people(); return ps.find(p => p.hats.includes(k)) || ps[0]; };
+const nameOf = seat => people().find(p => p.id === seat).name;
 const LOGOS = { datix: 'assets/datix-logo.png', xactgen: 'assets/xactgen-mark.png' };
 const RULES = 'Rules: never use the em dash or en dash characters. Never mention prices, contracts or client names. Never invent facts or results. LinkedIn personal profiles are never automated: you only draft text for a human to send. Facebook and Instagram DMs only go to people who messaged us first.';
 
@@ -59,7 +63,7 @@ async function ask(agent, messages, onText) {
 const clean = s => s.replace(/\s*[\u2013\u2014]\s*/g, ', ');
 function chiefSystem() {
   const d = D();
-  return { role: 'system', content: `You are the Chief of TeamX, the AI growth team working for ${co().name}. You supervise the Archivist, LinkedIn Agent, Facebook Agent, Insta + TikTok Agent and Lead Desk. Company profile: ${co().profile} ${RULES}
+  return { role: 'system', content: `You are ${nameOf('chief')}, the Chief of TeamX, the AI growth team working for ${co().name}. You supervise the Archivist, LinkedIn Agent, Facebook Agent, Insta + TikTok Agent and Lead Desk. Company profile: ${co().profile} ${RULES}
 Live state: ${d.inbox.filter(m => m.status === 'New').length} new inbox messages, ${d.leads.length} leads, ${d.approvals.filter(open).length} drafts waiting for approval, last run: ${d.runs[0] ? d.runs[0].summary || d.runs[0].error : 'none'}. The owner can press "Run the team" on the Command Center to make you plan and run tasks.` };
 }
 
@@ -72,19 +76,19 @@ V.home = () => {
   const lastRun = d.runs[0];
   const seat = p => {
     const working = p.hats.find(h => (st[h] || {}).state === 'working');
-    const task = working ? st[working].task : p.id === 'kashif' ? `${d.knowledge.files} files known, ${d.leads.filter(l => l.stage === 'New').length} new leads` : p.id === 'ashir' ? (n => `${n} prospect${n === 1 ? '' : 's'} waiting`)((d.prospects || []).filter(x => x.status === 'New').length) : 'Waiting for the next meeting';
+    const task = working ? st[working].task : p.id === 'knowledge' ? `${d.knowledge.files} files known, ${d.leads.filter(l => l.stage === 'New').length} new leads` : p.id === 'bizdev' ? (n => `${n} prospect${n === 1 ? '' : 's'} waiting`)((d.prospects || []).filter(x => x.status === 'New').length) : 'Waiting for the next meeting';
     const cls = paused ? 'stop' : working ? 'working' : 'idle';
     return `<div class="seat ${p.seat} ${cls}" data-person="${p.id}">
       <div class="bubble">${esc(task.length > 90 ? task.slice(0, 88) + '...' : task)}${working ? '<span class="typing"><i></i><i></i><i></i></span>' : ''}</div>
       <div class="chair"><div class="pav" style="--c:${p.color}">${p.name[0]}<i class="ring"></i></div></div>
       <div class="plate"><b>${p.name}</b><small>${esc(p.title)}</small>
         <span class="hats">${p.hats.map(h => `<em>${esc(AGENTS[h].name)}</em>`).join('')}</span>
-        <span class="pst"><span class="dot"></span>${paused ? 'Stopped' : working ? 'Working' : 'Idle'}${p.id === 'ahmed' ? ' · ' + esc(state.store.settings.models.chief) : ''}</span></div>
+        <span class="pst"><span class="dot"></span>${paused ? 'Stopped' : working ? 'Working' : 'Idle'}${p.id === 'chief' ? ' · ' + esc(state.store.settings.models.chief) : ''}</span></div>
     </div>`;
   };
   return `
   <div class="hero ${state.ws}"><div class="co-logo"><img src="${LOGOS[state.ws]}" alt="${esc(co().name)}"></div>
-    <div style="flex:1"><h2>${esc(co().name)} growth cabinet</h2><p>Ahmed chairs the table. The team works, Ahmed reviews, you approve. Nothing is sent without you.</p></div>
+    <div style="flex:1"><h2>${esc(co().name)} growth cabinet</h2><p>${esc(nameOf('chief'))} chairs the table. The team works, ${esc(nameOf('chief'))} reviews, you approve. Nothing is sent without you.</p></div>
     <div class="run-box"><input id="goalIn" placeholder="Agenda for this meeting (optional)" ${d.busy ? 'disabled' : ''}><button class="btn ${d.busy ? '' : 'primary'}" id="runBtn" ${d.busy || paused ? 'disabled' : ''}>${d.busy ? 'Cabinet in session...' : '&#9654; Start meeting'}</button></div></div>
   <div class="kpis">
     <div class="kpi"><small>Leads in pipeline</small><b>${d.leads.filter(l => !['Won', 'Lost'].includes(l.stage)).length}</b><span class="trend">${d.leads.filter(l => l.stage === 'New').length} new</span></div>
@@ -96,7 +100,7 @@ V.home = () => {
     <div class="card cab-card"><div class="cabinet ${d.busy ? 'live' : ''}">
       <div class="table"><div class="table-top"><img src="${LOGOS[state.ws]}" alt=""><span>${esc(co().name)}</span></div></div>
       <svg class="links"></svg>
-      ${PEOPLE.map(seat).join('')}
+      ${people().map(seat).join('')}
     </div></div>
     <div class="card"><h3>Meeting minutes</h3><div class="feed">${d.activity.slice(0, 60).map(a => `<div class="it">${av(a.agent, 26)}<div><p>${esc(a.text)}</p><small>${esc(who(a.agent))} · ${esc(ago(a))}</small></div></div>`).join('') || '<div class="empty">No activity yet</div>'}</div></div>
   </div>`;
@@ -105,7 +109,7 @@ V.home = () => {
 V.prospects = () => {
   const list = (D().prospects || []).filter(p => p.status !== 'Dismissed');
   const credit = { hn: 'via Hacker News', remotive: 'via Remotive', remoteok: 'via Remote OK', arbeitnow: 'via Arbeitnow' };
-  return `<div class="vh">${av('scout')}<div><h2>Prospects</h2><p>Ashir searches public job boards and Hacker News, reads public company sites, and writes a brief plus a note that you send yourself.</p></div><div class="spacer"></div>
+  return `<div class="vh">${av('scout')}<div><h2>Prospects</h2><p>${esc(nameOf('bizdev'))} searches public job boards and Hacker News, reads public company sites, and writes a brief plus a note that you send yourself.</p></div><div class="spacer"></div>
     <input id="kwIn" style="width:320px" value="${esc((state.store.settings.keywords || {})[state.ws] || '')}" title="Search words for this company"><button class="btn primary" id="findBtn" ${D().busy || state.store.paused ? 'disabled' : ''}>${D().busy ? 'Working...' : 'Find prospects'}</button></div>
   <table class="tbl"><thead><tr><th>Prospect</th><th>Source</th><th>What they posted</th><th>Brief</th><th>Fit</th><th>Status</th><th></th></tr></thead><tbody>
   ${list.map(p => `<tr><td><b>${esc(p.org || '-')}</b><br><span class="muted">${esc(p.title)}</span></td>
@@ -121,19 +125,19 @@ V.prospects = () => {
 
 V.proposals = () => {
   const mine = D().approvals.filter(a => (a.kind === 'Proposal' || a.kind === 'Thread reply')).slice(0, 8);
-  return `<div class="vh">${av('scout')}<div><h2>Proposals and replies</h2><p>Paste a job post from Upwork, Fiverr or Freelancer, or a Reddit, Quora or LinkedIn post. Ashir writes a proposal or a helpful reply using our real projects. You submit it yourself.</p></div></div>
+  return `<div class="vh">${av('scout')}<div><h2>Proposals and replies</h2><p>Paste a job post from Upwork, Fiverr or Freelancer, or a Reddit, Quora or LinkedIn post. ${esc(nameOf('bizdev'))} writes a proposal or a helpful reply using our real projects. You submit it yourself.</p></div></div>
   <div class="set-grid"><div class="card"><h3>Paste the post</h3>
     <div class="row2"><label>Where is it from?</label><select id="ppPlatform">${['Upwork', 'Fiverr', 'Freelancer', 'Reddit', 'Quora', 'LinkedIn post', 'Other'].map(x => `<option>${x}</option>`).join('')}</select></div>
     <div class="row2"><label>Link (optional)</label><input id="ppUrl" style="width:60%" placeholder="https://..."></div>
     <textarea id="ppText" rows="12" placeholder="Paste the full job post or question here"></textarea>
-    <div class="acts" style="margin-top:10px"><button class="btn ai" id="ppDraft">Draft with Ashir</button><span class="muted" id="ppState"></span></div></div>
+    <div class="acts" style="margin-top:10px"><button class="btn ai" id="ppDraft">Draft with ${esc(nameOf('bizdev'))}</button><span class="muted" id="ppState"></span></div></div>
   <div class="card"><h3>Latest proposals</h3>${mine.map(a => `<div class="appr" style="margin-bottom:10px"><div class="body"><div class="title">${esc(a.title)}</div><div>${pf(a.platform)} <span class="tag">${esc(a.status)}</span></div>${a.review ? `<div class="review ${a.status === 'Blocked' ? 'bad' : ''}">${esc(a.review)}</div>` : ''}<div class="text">${esc(a.text)}</div>
     <div class="acts"><button class="btn sm" data-copy="${a.id}">Copy</button>${open(a) ? '<button class="btn sm" data-view="approvals">Approve in Approvals</button>' : ''}</div></div></div>`).join('') || '<div class="empty">No proposals yet.</div>'}</div></div>`;
 };
 
 V.chief = () => {
   const msgs = state.chat[state.ws];
-  return `<div class="vh">${av('chief')}<div><h2>Chief</h2><p>Talk to the supervisor of the ${esc(co().name)} team. Runs on ${esc(state.store.settings.models.chief)} on this PC.</p></div></div>
+  return `<div class="vh">${av('chief')}<div><h2>${esc(nameOf('chief'))}, Chief</h2><p>Talk to the supervisor of the ${esc(co().name)} team. Runs on ${esc(state.store.settings.models.chief)} on this PC.</p></div></div>
   <div class="chat"><div class="chat-log" id="chatLog">${msgs.length ? msgs.map(m => `<div class="bub ${m.role === 'user' ? 'me' : 'ai'}">${esc(m.content)}</div>`).join('') : `<div class="empty">Ask the Chief to plan the week, review a draft, or explain what each agent is doing.</div>`}</div>
   ${msgs.length ? '' : `<div class="sugs">${['Plan 5 LinkedIn posts for this week', 'Who is our ideal client?', 'What did the team do in the last run?', 'What should each agent do today?'].map(s => `<button class="chip" data-sug="${esc(s)}">${esc(s)}</button>`).join('')}</div>`}
   <div class="chat-in"><textarea id="chatIn" placeholder="Message the Chief... (Enter to send, Shift+Enter for a new line)"></textarea><button class="btn primary" id="chatSend">${state.busy ? 'Stop' : 'Send'}</button></div></div>`;
@@ -186,7 +190,7 @@ V.inbox = () => {
 V.audit = () => {
   const a = state.audit || { entries: [], check: { ok: true, count: 0 } };
   const label = { 'run.start': 'Meeting started', 'run.end': 'Meeting ended', plan: 'Plan', tool: 'Tool used', draft: 'Draft written', review: 'Review', decision: 'Your decision', 'stop.all': 'Stopped all agents', resume: 'Resumed' };
-  const who = x => x === 'you' ? 'You' : x === 'chief' ? 'Ahmed' : (personOf(x) || {}).name || x;
+  const who = x => x === 'you' ? 'You' : x === 'chief' ? nameOf('chief') : (AGENTS[x] ? personOf(x).name : x);
   const sum = e => { const d = e.data || {}; return e.type === 'tool' ? `${d.tool}: ${String(d.result || '').slice(0, 140)}` : e.type === 'plan' ? d.summary : e.type === 'draft' ? `${d.kind} for ${d.platform}: ${String(d.text || '').slice(0, 120)}` : e.type === 'review' ? `${d.status}: ${d.note || ''}` : e.type === 'decision' ? `${d.action} ${d.id}` : e.type === 'run.end' ? (d.error ? 'Error: ' + d.error : (d.tasks || []).length + ' tasks done') : (d.goal || ''); };
   return `<div class="vh"><div><h2>Audit log</h2><p>Every plan, tool call, draft, review and decision, written once and never changed. Each line carries a fingerprint (SHA-256) of the line before it, so any edit or deletion is detected.</p></div><div class="spacer"></div><button class="btn" id="auditVerify">Verify chain</button></div>
   <div class="audit-state ${a.check.ok ? 'ok' : 'bad'}">${a.check.ok ? `Chain intact: ${a.check.count} entries checked` : `Chain broken at entry ${a.check.brokenAt}: ${esc(a.check.reason)}`}</div>
@@ -234,8 +238,21 @@ V.settings = () => {
       <div class="row2"><label>Theme</label><select id="themeSel"><option value="dark" ${s.theme === 'dark' ? 'selected' : ''}>Dark</option><option value="light" ${s.theme === 'light' ? 'selected' : ''}>Light</option></select></div>
       <div class="row2"><label>Demo data<small>Remove the sample leads, posts and messages for ${esc(co().name)}</small></label><button class="btn sm danger" id="clearDemo">Clear demo data</button></div>
     </div>
+    <div class="card"><h3>Phone access</h3>
+      <p class="muted">Manage both companies from your phone: approve or edit drafts, see leads and activity, start a meeting, stop all agents. Works only over Tailscale: install Tailscale on the phone and sign in with the same account as this PC. Nobody on Wi-Fi or the internet can reach it.</p>
+      <div class="row2"><label>Phone access<small id="remoteState">${esc(remoteText())}</small></label><select id="remoteOn"><option value="0" ${(state.remote || {}).enabled ? '' : 'selected'}>Off</option><option value="1" ${(state.remote || {}).enabled ? 'selected' : ''}>On</option></select></div>
+      <div class="row2"><label>Phone link<small>Contains a secret key. Send it only to your own phone, open it once, then delete the message.</small></label><button class="btn sm" id="remoteCopy" ${(state.remote || {}).running ? '' : 'disabled'}>Copy link</button></div>
+      <div class="row2"><label>New link<small>Makes every old link stop working, for example if a phone is lost</small></label><button class="btn sm danger" id="remoteNew" ${(state.remote || {}).enabled ? '' : 'disabled'}>New link</button></div>
+    </div>
   </div>`;
 };
+
+function remoteText() {
+  const r = state.remote;
+  if (!r) return 'Checking...';
+  if (r.error) return 'Not running: ' + r.error;
+  return r.running ? 'On at ' + r.url : 'Off';
+}
 
 /* ---------- render and events ---------- */
 function counts() {
@@ -257,11 +274,12 @@ function render() {
   $('#pausedBar').classList.toggle('hidden', !state.store.paused);
   $('#stopBtn').classList.toggle('hidden', state.store.paused);
   document.body.className = state.store.settings.theme;
+  const nc = $('#navChief'); if (nc) nc.textContent = 'Talk to ' + nameOf('chief');
   counts();
   const log = $('#chatLog'); if (log) log.scrollTop = log.scrollHeight;
   drawLinks();
 }
-// Cabinet: draw a glowing line from Ahmed to every member who is working (idea from pixel-agents).
+// Cabinet: draw a glowing line from the Chief to every member who is working (idea from pixel-agents).
 function drawLinks() {
   const cab = document.querySelector('.cabinet'), svg = cab && cab.querySelector('svg.links');
   if (!svg) return;
@@ -271,7 +289,12 @@ function drawLinks() {
   svg.innerHTML = [...cab.querySelectorAll('.seat.working:not(.head) .pav')].map(el => { const [x1, y1] = c(head), [x2, y2] = c(el); return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`; }).join('');
 }
 window.addEventListener('resize', drawLinks);
-async function go(v) { state.view = v; await load(); if (v === 'audit') state.audit = await api.call('audit:get', state.ws); render(); }
+async function go(v) {
+  state.view = v; await load();
+  if (v === 'audit') state.audit = await api.call('audit:get', state.ws);
+  if (v === 'settings') state.remote = await api.call('remote:status').catch(() => null);
+  render();
+}
 window.__teamx = { go, lastReply: () => { const m = state.chat[state.ws]; return m.length ? m[m.length - 1].content : ''; }, send: t => chiefSend(t) };
 
 async function save(patch) { state.store = await api.call('store:set', patch); }
@@ -317,7 +340,7 @@ document.addEventListener('click', async e => {
   if (t.dataset.view) return go(t.dataset.view);
   if (t.dataset.ws) { state.ws = t.dataset.ws; state.inboxSel = null; await save({ workspace: state.ws }); await load(); return render(); }
   if (t.dataset.agent) return go('approvals');
-  if (t.dataset.person) return go(PEOPLE.find(p => p.id === t.dataset.person).view);
+  if (t.dataset.person) return go(people().find(p => p.id === t.dataset.person).view);
   if (t.dataset.dismiss) { await api.call('prospect:dismiss', state.ws, t.dataset.dismiss); await load(); return render(); }
   if (t.dataset.copy) { const a = D().approvals.find(x => x.id === t.dataset.copy); try { await navigator.clipboard.writeText(a.text); toast('Copied'); } catch { toast('Could not copy'); } return; }
   if (t.dataset.href) { window.open(t.dataset.href); return; }
@@ -331,9 +354,9 @@ document.addEventListener('click', async e => {
     case 'stopBtn': await save({ paused: true }); state.busy = false; toast('All agents stopped'); await load(); return render();
     case 'resumeBtn': await save({ paused: false }); toast('Agents resumed'); return render();
     case 'findBtn': { const kw = $('#kwIn').value.trim(); await save({ settings: { keywords: { ...(state.store.settings.keywords || {}), [state.ws]: kw } } });
-      try { await api.call('prospects:find', state.ws, kw); toast('Ashir is searching. Results appear here as they come.'); } catch (err) { toast(err.message); } await load(); return render(); }
+      try { await api.call('prospects:find', state.ws, kw); toast(nameOf('bizdev') + ' is searching. Results appear here as they come.'); } catch (err) { toast(err.message); } await load(); return render(); }
     case 'ppDraft': { const text = $('#ppText').value.trim(); if (text.length < 30) return toast('Paste the full post first');
-      t.disabled = true; $('#ppState').textContent = ' Ashir is writing and Ahmed is reviewing...';
+      t.disabled = true; $('#ppState').textContent = ` ${nameOf('bizdev')} is writing and ${nameOf('chief')} is reviewing...`;
       try { await api.call('proposal:draft', state.ws, { platform: $('#ppPlatform').value, url: $('#ppUrl').value.trim(), text }); toast('Proposal ready'); $('#ppText').value = ''; } catch (err) { toast(err.message); }
       t.disabled = false; await load(); return render(); }
     case 'runBtn': return runTeam($('#goalIn').value.trim());
@@ -350,6 +373,9 @@ document.addEventListener('click', async e => {
     case 'gwKeySave': { const k = $('#gwKey').value.trim(); state.store = await api.call('gateway:setKey', k); toast(k ? 'Key saved (encrypted)' : 'Key removed'); return render(); }
     case 'gwTest': { $('#gwState').textContent = 'Testing...'; try { const r = await api.call('gateway:test'); $('#gwState').textContent = `Connected: ${r.count} models, test reply "${r.reply}"`; } catch (err) { $('#gwState').textContent = 'Failed: ' + err.message; } return; }
     case 'clearDemo': await api.call('data:clearDemo', state.ws); toast('Demo data removed'); await load(); return render();
+    case 'remoteCopy': try { await navigator.clipboard.writeText(await api.call('remote:link')); toast('Phone link copied. Open it once on your phone.'); } catch (err) { toast(err.message); } return;
+    case 'remoteNew': if (!confirm('Make a new phone link? Every old link stops working.')) return;
+      try { state.remote = await api.call('remote:newKey'); toast('New link ready. Copy it to your phone.'); } catch (err) { toast(err.message); } return render();
     case 'draftReply': return draftReply(t);
     case 'queueReply': { const m = D().inbox.find(x => x.id === state.inboxSel); const txt = $('#replyBox').value.trim(); if (!m || !txt) return toast('Write or draft a reply first');
       await api.call('draft:human', state.ws, { kind: m.type + ' reply', platform: m.platform, title: 'Reply to ' + m.from, text: txt, messageId: m.id, agent: m.platform === 'Facebook' ? 'facebook' : m.platform === 'LinkedIn' ? 'linkedin' : 'social' });
@@ -368,6 +394,7 @@ document.addEventListener('change', async e => {
   if (t.id === 'embedSel') { await save({ settings: { embedModel: t.value } }); toast('Embedding model saved. Index again to use it.'); }
   if (t.id === 'autoRun') { await save({ settings: { autoRunHours: +t.value } }); toast(+t.value ? 'Automatic runs on' : 'Automatic runs off'); }
   if (t.id === 'ollamaUrl') { await save({ settings: { ollamaUrl: t.value.trim() } }); checkOllama(); }
+  if (t.id === 'remoteOn') { try { state.remote = await api.call('remote:set', t.value === '1'); toast(state.remote.running ? 'Phone access on' : state.remote.error ? 'Could not start: ' + state.remote.error : 'Phone access off'); } catch (err) { toast(err.message); } render(); }
   if (t.id === 'themeSel') { await save({ settings: { theme: t.value } }); render(); }
 });
 

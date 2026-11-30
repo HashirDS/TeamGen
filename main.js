@@ -9,6 +9,7 @@ const { DB } = require('./engine/db');
 const { Knowledge } = require('./engine/knowledge');
 const { Engine } = require('./engine/engine');
 const { Audit } = require('./engine/audit');
+const remote = require('./engine/remote');
 const COMPANIES = require('./engine/companies');
 
 const APP_DIR = __dirname;
@@ -32,6 +33,8 @@ const DEFAULTS = {
     autoRunHours: 0,
     // OpenAI-compatible model gateway (OmniRoute). Off by default: TeamX then talks to Ollama directly.
     gateway: { enabled: false, url: 'http://localhost:20128/v1', routes: {}, keyEnc: '' },
+    // Phone access over Tailscale only. Off by default; the secret key is stored encrypted by Windows.
+    remote: { enabled: false, port: 8790, keyEnc: '' },
     keywords: {
       datix: 'computer vision, machine learning engineer, ai developer, raspberry pi, esp32, iot, embedded, llm, chatbot, object detection',
       xactgen: 'website developer, mobile app, data analysis, generative ai, chatbot, excel automation, thesis'
@@ -52,6 +55,7 @@ function loadStore() {
       models: { ...DEFAULTS.settings.models, ...((s.settings || {}).models || {}) },
       keywords: { ...DEFAULTS.settings.keywords, ...((s.settings || {}).keywords || {}) },
       gateway: { ...DEFAULTS.settings.gateway, ...((s.settings || {}).gateway || {}) },
+      remote: { ...DEFAULTS.settings.remote, ...((s.settings || {}).remote || {}) },
       autonomy: { ...DEFAULTS.settings.autonomy, ...((s.settings || {}).autonomy || {}) } } };
   } catch { store = JSON.parse(JSON.stringify(DEFAULTS)); }
   store.settings.autonomy.linkedinOutreach = 0; // LinkedIn forbids automation of personal profiles
@@ -76,15 +80,22 @@ function startEngine() {
   try { vm.runInNewContext(fs.readFileSync(path.join(APP_DIR, 'renderer', 'data.js'), 'utf8'), box); } catch {}
   for (const ws of WS) db.seed(ws, box.window.DEMO || {});
   knowledge = new Knowledge(path.join(UD(), 'knowledge.json'), input => llm.embed({ url: store.settings.ollamaUrl, model: store.settings.embedModel, input }));
-  // Short list of real projects: the only past work agents may mention.
-  let portfolio = '';
-  try { portfolio = fs.readFileSync(path.join(COMPANY_DOCS(), 'portfolio.md'), 'utf8').split(/\r?\n/).filter(l => l.startsWith('- ')).map(l => l.replace(/\*\*/g, '')).join('\n').slice(0, 3500); } catch {}
+  // Short list of real projects per company: the only past work its agents may mention.
+  // Datix AI: portfolio.md (from github.com/datixai). XactGen AI: portfolio-xactgen.md. A missing file means
+  // no project list, so that company's agents may only use facts from its own profile.
+  const PORTFOLIO_FILES = { datix: 'portfolio.md', xactgen: 'portfolio-xactgen.md' };
+  const portfolio = {};
+  for (const ws of WS) {
+    portfolio[ws] = '';
+    try { portfolio[ws] = fs.readFileSync(path.join(COMPANY_DOCS(), PORTFOLIO_FILES[ws]), 'utf8').split(/\r?\n/).filter(l => l.startsWith('- ')).map(l => l.replace(/\*\*/g, '')).join('\n').slice(0, 3500); } catch {}
+  }
   // Writing playbooks adapted from awesome-omni-skills (MIT), see docs/playbooks.
   const playbooks = {};
   for (const k of ['posts', 'outreach', 'replies']) { try { playbooks[k] = fs.readFileSync(path.join(APP_DIR, 'docs', 'playbooks', k + '.md'), 'utf8').split(/\r?\n/).filter(l => !/^Adapted from/.test(l)).join('\n').trim(); } catch {} }
   engine = new Engine({ db, knowledge, chat: llm.chat, companies: COMPANIES, portfolio, playbooks, gateway: gatewayConf, audit, settings: () => store.settings, paused: () => store.paused });
   engine.on('status', e => send('engine:event', { type: 'status', ...e }));
   engine.on('changed', ws => send('engine:event', { type: 'changed', ws }));
+  startRemote();
   // Keep the company docs and portfolio indexed (quick: only changed files are embedded again).
   setTimeout(() => knowledge.index([COMPANY_DOCS(), ...store.settings.folders]).catch(() => {}), 5000);
   // Optional auto runs: every N hours per company, one at a time.
@@ -102,28 +113,80 @@ const handle = (ch, fn) => ipcMain.handle(ch, async (_e, ...a) => {
   try { return { ok: true, data: await fn(...a) }; } catch (err) { return { ok: false, error: err.message }; }
 });
 
-const publicStore = () => ({ ...store, settings: { ...store.settings, gateway: { ...store.settings.gateway, keyEnc: undefined, hasKey: !!store.settings.gateway.keyEnc } }, companies: COMPANIES });
+const publicStore = () => ({ ...store, settings: { ...store.settings,
+  gateway: { ...store.settings.gateway, keyEnc: undefined, hasKey: !!store.settings.gateway.keyEnc },
+  remote: { enabled: !!store.settings.remote.enabled, port: store.settings.remote.port } }, companies: COMPANIES });
+
+// Stop or resume every agent (top bar button, and the phone).
+function setPaused(paused) {
+  store.paused = !!paused; saveStore();
+  if (audit) for (const w of WS) audit.append(w, 'you', paused ? 'stop.all' : 'resume', {});
+  if (paused) { llm.abortAll(); for (const c of streams.values()) c.abort(); }
+}
+function startRun(ws, goal) {
+  if (store.paused) throw new Error('All agents are stopped. Press Resume first.');
+  if (engine.busy) throw new Error('The team is already working.');
+  engine.runCycle(ws, goal).catch(() => {});
+  return true;
+}
+
+/* ---------- phone access (engine/remote.js) ---------- */
+let remoteServer = null, remoteError = '';
+function remoteKey() {
+  const r = store.settings.remote;
+  try { return r.keyEnc && safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(Buffer.from(r.keyEnc, 'base64')) : ''; } catch { return ''; }
+}
+function setRemoteKey() {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows encryption is not available on this PC');
+  store.settings.remote.keyEnc = safeStorage.encryptString(remote.newKey()).toString('base64'); saveStore();
+}
+async function stopRemote() { if (remoteServer) { const s = remoteServer; remoteServer = null; await s.close(); } }
+async function startRemote() {
+  await stopRemote(); remoteError = '';
+  if (!store.settings.remote.enabled) return;
+  if (!remoteKey()) setRemoteKey();
+  try {
+    remoteServer = await remote.start({
+      key: remoteKey, staticDir: path.join(APP_DIR, 'renderer'), companies: COMPANIES,
+      team: w => ({ chief: 'Ahmed', bizdev: 'Ashir', facebook: 'Asar', social: 'Seher', knowledge: 'Kashif', ...(COMPANIES[w].team || {}) }),
+      getData: w => ({ ...db.get(w) }), decide: (w, id, action, text) => engine.decide(w, id, action, text),
+      run: (w, goal) => startRun(w, goal), setPaused, isPaused: () => !!store.paused, isBusy: () => engine.busy,
+      log: (type, data) => { for (const w of (data && WS.includes(data.ws) ? [data.ws] : WS)) audit.append(w, 'you (phone)', type, data || {}); }
+    }, { port: +store.settings.remote.port || 8790 });
+  } catch (err) { remoteError = err.code === 'EADDRINUSE' ? 'Port ' + store.settings.remote.port + ' is busy' : err.message; }
+}
+const remoteStatus = () => ({ enabled: !!store.settings.remote.enabled, running: !!remoteServer, url: remoteServer ? remoteServer.url : '', error: remoteError });
+handle('remote:status', () => remoteStatus());
+handle('remote:set', async on => {
+  store.settings.remote.enabled = !!on; saveStore();
+  for (const w of WS) audit.append(w, 'you', on ? 'remote.on' : 'remote.off', {});
+  await startRemote(); return remoteStatus();
+});
+// The full link carries the key after "#", which browsers never send to the server or keep in its logs.
+handle('remote:link', () => { if (!remoteServer) throw new Error('Phone access is off'); return remoteServer.url + '#k=' + remoteKey(); });
+handle('remote:newKey', async () => {
+  setRemoteKey();
+  for (const w of WS) audit.append(w, 'you', 'remote.newKey', {});
+  return remoteStatus();
+});
 handle('store:get', () => publicStore());
 handle('store:set', patch => {
   const keepKey = store.settings.gateway && store.settings.gateway.keyEnc;
-  store = { ...store, ...patch, settings: { ...store.settings, ...((patch && patch.settings) || {}) } };
+  const keepRemote = store.settings.remote; // changed only through remote:* below
+  const { paused, ...rest } = patch || {};
+  store = { ...store, ...rest, settings: { ...store.settings, ...((patch && patch.settings) || {}) } };
   if (store.settings.gateway) { delete store.settings.gateway.hasKey; store.settings.gateway.keyEnc = keepKey || ''; }
+  store.settings.remote = keepRemote;
   store.settings.autonomy.linkedinOutreach = 0;
   delete store.companies;
   saveStore();
-  if (patch && 'paused' in patch && audit) for (const w of WS) audit.append(w, 'you', patch.paused ? 'stop.all' : 'resume', {});
-  if (patch && patch.paused) { llm.abortAll(); for (const c of streams.values()) c.abort(); }
+  if (patch && 'paused' in patch) setPaused(paused);
   return publicStore();
 });
 
 handle('data:get', ws => ({ ...db.get(ws), status: (engine.status[ws] || {}), busy: engine.busy, knowledge: knowledge.stats() }));
 handle('data:clearDemo', ws => { db.clearDemo(ws); return true; });
-handle('team:run', (ws, goal) => {
-  if (store.paused) throw new Error('All agents are stopped. Press Resume first.');
-  if (engine.busy) throw new Error('The team is already working.');
-  engine.runCycle(ws, goal).catch(() => {});
-  return true;
-});
+handle('team:run', (ws, goal) => startRun(ws, goal));
 const scoutGoal = (ws, kw) => `Find new prospects for ${COMPANIES[ws].name}. Search 2 or 3 different sources (hn first, then remoteok, remotive, arbeitnow), one short phrase per search (for example "computer vision"), using words from: ${kw}. A good prospect is a company that needs work we do (they are hiring for it or seeking a freelancer). Then, for the 3 best results, call write_brief with a fit score, a brief and a short personal note offering our team as an outside partner. Call dismiss_prospect for clear non-fits (big tech, internships, unrelated roles). Do not finish before writing at least 2 briefs.`;
 handle('prospects:find', (ws, words) => {
   if (store.paused) throw new Error('All agents are stopped. Press Resume first.');
