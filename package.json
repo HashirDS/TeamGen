@@ -28,6 +28,7 @@
       "preload.js",
       "engine/**",
       "renderer/**",
+      "mobile/www/**",
       "docs/companies/**",
       "docs/playbooks/**",
       "build/icon.png",
