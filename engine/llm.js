@@ -1,4 +1,8 @@
 // Local model client (Ollama). One GPU, so every call goes through a single queue.
+// Tuned for one 16 GB GPU: a fixed 8K context (gpt-oss:20b then uses about 12.7 GB, all on the GPU)
+// and a 30 minute keep-alive so the model is not reloaded between runs (each reload costs 10 to 20 seconds).
+const TUNING = { numCtx: 8192, keepAlive: '30m' };
+const tune = t => Object.assign(TUNING, t || {});
 'use strict';
 
 let chain = Promise.resolve();
@@ -31,6 +35,7 @@ async function post(url, body, timeoutMs, headers = {}) {
 // With tools: uses Ollama native tool calling and returns { tool, args, thought, native: true },
 // or falls back to a JSON object written in the reply text.
 function chat({ url, model, messages, json = false, tools = null, timeoutMs = 240000, gateway = null }) {
+  stats.calls++;
   if (gateway && gateway.enabled && gateway.url) {
     // Gateway first; on an empty or failed upstream reply retry once, then fall back to Ollama directly
     // so a meeting never stops because of the gateway. Auth errors are not retried (they need a fix in settings).
@@ -46,7 +51,7 @@ function chat({ url, model, messages, json = false, tools = null, timeoutMs = 24
   }
   if (tools) {
     return queued(async () => {
-      const body = { model, messages, tools, stream: false, keep_alive: '10m', options: { temperature: 0.3 } };
+      const body = { model, messages, tools, stream: false, keep_alive: TUNING.keepAlive, options: { temperature: 0.3, num_ctx: TUNING.numCtx } };
       if (/gpt-oss/i.test(model)) body.think = 'low';
       let j;
       try { j = await post(url + '/api/chat', body, timeoutMs); }
@@ -74,7 +79,7 @@ function chat({ url, model, messages, json = false, tools = null, timeoutMs = 24
   // so for them we ask for JSON in the prompt, keep reasoning low, and extract the object from the reply.
   const reasoning = /gpt-oss|qwen3(?!-coder)|deepseek-r1/i.test(model);
   return queued(async () => {
-    const body = { model, messages, stream: false, keep_alive: '10m', options: { temperature: json ? 0.3 : 0.7 } };
+    const body = { model, messages, stream: false, keep_alive: TUNING.keepAlive, options: { temperature: json ? 0.3 : 0.7, num_ctx: TUNING.numCtx } };
     if (json && !reasoning) body.format = 'json';
     if (reasoning) body.think = /gpt-oss/i.test(model) ? 'low' : false;
     const j = await post(url + '/api/chat', body, timeoutMs);
@@ -136,10 +141,10 @@ function parseJson(text) {
 }
 
 function embed({ url, model, input, timeoutMs = 120000 }) {
-  return queued(async () => (await post(url + '/api/embed', { model, input }, timeoutMs)).embeddings || []);
+  return queued(async () => (await post(url + '/api/embed', { model, input, keep_alive: TUNING.keepAlive }, timeoutMs)).embeddings || []);
 }
 
 // Counters shown in Settings: calls answered through the gateway and calls that fell back to Ollama.
-const stats = { gatewayCalls: 0, fallbacks: 0 };
+const stats = { calls: 0, gatewayCalls: 0, fallbacks: 0 };
 
-module.exports = { chat, embed, abortAll, parseJson, stats };
+module.exports = { chat, embed, abortAll, parseJson, stats, tune, TUNING };

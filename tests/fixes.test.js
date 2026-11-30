@@ -54,7 +54,7 @@ test('each company is checked against its own portfolio', async () => {
   const portfolio = { datix: '- SecretEye (public): home security AI', xactgen: '- AI Tutor for Kids (built together with Datix AI): LLM teacher' };
   const settings = { ollamaUrl: 'x', models: {}, autonomy: { posts: 1, commentReplies: 1, dmReplies: 1 } };
   const engine = new Engine({ db, knowledge: null, chat, companies, portfolio, settings: () => settings, paused: () => false });
-  const id = engine.addDraft('xactgen', { agent: 'facebook', kind: 'Post', platform: 'Facebook', title: 't', text: 'Kids learn faster with a patient tutor. Start a project at xactgenai.com' });
+  const id = engine.addDraft('xactgen', { agent: 'facebook', kind: 'Post', platform: 'Facebook', title: 't', text: 'We built a patient tutor for kids. Start a project at xactgenai.com' });
   await engine.review('xactgen', id);
   assert.ok(seen.length >= 2);
   for (const s of seen) { assert.doesNotMatch(s, /SecretEye/, 'XactGen must not see Datix projects'); }
@@ -107,4 +107,41 @@ test('each company has its own Chief: Ahmed for Datix AI, Ashir for XactGen AI',
   await engine.plan('datix').catch(() => {});
   assert.match(seen[0], /^You are Ashir, the Chief in TeamX, the AI growth team of XactGen AI/);
   assert.match(seen[1], /^You are Ahmed, the Chief in TeamX, the AI growth team of Datix AI/);
+});
+
+test('GPU saving: no fact check when a draft makes no claim, all claims checked in one call', async () => {
+  const { makesClaims } = require('../engine/engine');
+  assert.ok(!makesClaims('Most shop cameras only record. Message us or visit datixai.com', ['SecretEye']));
+  assert.ok(makesClaims('We have delivered this for a client in the US.', []));
+  assert.ok(makesClaims('SecretEye sends instant alerts.', ['SecretEye']));
+  assert.ok(makesClaims('It reached 97.5% accuracy.', []));
+  const calls = [];
+  const chat = async ({ messages }) => {
+    const last = messages[messages.length - 1].content; calls.push(last.slice(0, 40));
+    if (/List every factual statement/.test(last)) return { claims: [{ claim: 'SecretEye detects weapons', project: 'SecretEye' }, { claim: 'FIRO reached 99% accuracy', project: 'FIRO' }, { claim: 'we build chatbots', project: 'company' }] };
+    if (/For each numbered CLAIM/.test(last)) {
+      assert.match(last, /1\. CLAIM: SecretEye detects weapons\n   SOURCE: - SecretEye/);
+      assert.match(last, /2\. CLAIM: FIRO reached 99% accuracy\n   SOURCE: - FIRO/);
+      return { results: [{ n: 1, supported: true }, { n: 2, supported: false, detail: '99%' }, { n: 3, supported: true }] };
+    }
+    return {};
+  };
+  const portfolio = { datix: '- SecretEye (public): detects weapons, violence and unknown faces\n- FIRO (public): wildfire detection, 97.5% accuracy' };
+  const engine = new Engine({ db: new DB(tmp()), knowledge: null, chat, companies, portfolio, settings: () => ({ models: {} }), paused: () => false });
+  const none = await engine.factCheck('datix', 'Most shop cameras only record. Message us or visit datixai.com', '');
+  assert.strictEqual(none.skipped, true);
+  assert.strictEqual(calls.length, 0, 'no model call for a draft without claims');
+  const r = await engine.factCheck('datix', 'SecretEye detects weapons. FIRO reached 99% accuracy. We build chatbots.', '');
+  assert.strictEqual(calls.length, 2, 'three claims checked with two calls in total (was four)');
+  assert.deepStrictEqual(r.bad.map(b => b.claim), ['FIRO reached 99% accuracy']);
+});
+
+test('16 GB GPU profile: one main model, fixed context, long keep-alive', () => {
+  const llm = require('../engine/llm');
+  assert.strictEqual(llm.TUNING.numCtx, 8192);
+  assert.strictEqual(llm.TUNING.keepAlive, '30m');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const models = src.match(/models: \{([\s\S]*?)\n    \}/)[1];
+  assert.ok(!/qwen2\.5-coder|qwen3-coder/.test(models), 'no second big model in the defaults');
+  assert.match(src, /modelProfile: 2/);
 });

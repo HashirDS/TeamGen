@@ -1,6 +1,6 @@
 # TeamX
 
-**Version 0.4.2** (see [Changelog](#changelog)). Repository: https://github.com/datixai/teamx
+**Version 0.4.3** (see [Changelog](#changelog)). Repository: https://github.com/datixai/teamx
 
 A Windows desktop app that runs a team of local AI agents working as the strategic growth team for two companies, **Datix AI** and **XactGen**. Their one job: find clients, engage them on social media, schedule posts and keep every lead tracked. All thinking runs on local models (Ollama on the office GPU), routed through OmniRoute.
 
@@ -179,6 +179,11 @@ All development and runtime use the local models. Claude plans and reviews; bulk
 Developed by Datix AI.
 
 ## Changelog
+
+### 0.4.3 (2026-11-30)
+- Tuned for one 16 GB GPU: every agent uses gpt-oss:20b (12.7 GB, all on the GPU), so no model reloads in the middle of a meeting; existing settings move over once. Fixed 8K context and a 30 minute keep-alive
+- Fewer model calls: drafts that make no claim about our work skip the fact check; all claims of a draft are checked in one call instead of one call each
+- 29 automated tests
 
 ### 0.4.2 (2026-11-27)
 - Phone access: manage both companies from a phone over Tailscale (approve, edit, reject, leads, activity, start a meeting, stop all), off by default, secret key, audit logged

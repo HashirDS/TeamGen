@@ -79,6 +79,15 @@ function pickProject(lines, project) {
   return hits.length === 1 ? hits[0] : null;
 }
 
+// Does a draft say anything about our own work that must be checked against the portfolio?
+const CLAIM_WORDS = /\bwe(?:'ve| have| had)?\s+(?:already\s+)?(?:built|developed|created|delivered|made|launched|shipped|designed|deployed|helped|worked|completed|implemented)\b|\bour\s+(?:project|projects|client|clients|work|product|products|system|app|case stud)|\bfor (?:a|one of our|our) clients?\b|\bcase stud(?:y|ies)\b|\d+(?:\.\d+)?\s?%|\baccuracy\b/i;
+function makesClaims(text, names) {
+  const t = String(text || '');
+  if (CLAIM_WORDS.test(t)) return true;
+  const low = t.toLowerCase();
+  return names.some(n => n.toLowerCase().split(/\s*\/\s*/).some(a => a.length >= 4 && low.includes(a)));
+}
+
 class Engine extends EventEmitter {
   // deps: { db, knowledge, chat, settings(), companies, paused() }
   constructor(deps) { super(); this.sources = require('./sources'); Object.assign(this, deps); this.busy = false; this.status = {}; }
@@ -517,6 +526,9 @@ Return JSON: {"ok": true or false, "note": "one short sentence for the owner", "
   async factCheck(ws, text, question) {
     const lines = String(this.portfolioFor(ws)).split('\n').filter(Boolean);
     const names = lines.map(projectName).filter(Boolean);
+    // Saves GPU time: a draft that names none of our projects and makes no claim about our work
+    // ("we built", "for a client", a percentage...) needs no fact check. Replies still get the topic check.
+    if (!question && !makesClaims(text, names)) return { bad: [], offTopic: false, checked: 0, skipped: true };
     const step1 = await this.ask(ws, 'chief', [{ role: 'user', content:
 `List every factual statement this draft makes about our company, our products or our past work. Ignore statements about the reader, questions, invitations, and general statements about the world or the customer's problem (for example "most cameras only record").
 For each, give "project": the name from this list it is about, or "company" for general facts about what we do, or "none".
@@ -527,14 +539,18 @@ ${text}
 Return JSON: {"claims": [{"claim": "short quote", "project": "name"}]${question ? ', "answers_question": true or false' : ''}}` }], true);
     const claims = (Array.isArray(step1.claims) ? step1.claims : []).filter(x => x && x.claim).slice(0, 6);
     const bad = [];
-    for (const cl of claims) {
-      const source = pickProject(lines, cl.project) || this.companies[ws].profile;
+    if (claims.length) {
+      // Step 2 in ONE call: each claim next to only its own project's line (was one call per claim).
+      const items = claims.map((cl, i) => `${i + 1}. CLAIM: ${cl.claim}
+   SOURCE: ${pickProject(lines, cl.project) || this.companies[ws].profile}`);
       const v = await this.ask(ws, 'chief', [{ role: 'user', content:
-`SOURCE: ${source}
-CLAIM: ${cl.claim}
-Is every detail of the CLAIM stated in, or directly implied by, the SOURCE? Details such as hardware, devices, numbers, accuracy, features, clients, places and results must appear in the SOURCE. General skills listed in the SOURCE (for example "we build chatbots") count as supported.
-Return JSON: {"supported": true or false, "detail": "the unsupported detail, if any"}` }], true).catch(() => ({ supported: true }));
-      if (v.supported === false) bad.push({ claim: String(cl.claim).slice(0, 140), project: cl.project, detail: rules.fixText(v.detail || '').slice(0, 120) });
+`For each numbered CLAIM, is every detail stated in, or directly implied by, its own SOURCE? Details such as hardware, devices, numbers, accuracy, features, clients, places and results must appear in that SOURCE. General skills listed in the SOURCE (for example "we build chatbots") count as supported.
+${items.join('\n')}
+Return JSON: {"results": [{"n": 1, "supported": true or false, "detail": "the unsupported detail, if any"}]}` }], true).catch(() => ({ results: [] }));
+      for (const r of Array.isArray(v.results) ? v.results : []) {
+        const cl = claims[(+r.n || 0) - 1];
+        if (cl && r.supported === false) bad.push({ claim: String(cl.claim).slice(0, 140), project: cl.project, detail: rules.fixText(r.detail || '').slice(0, 120) });
+      }
     }
     return { bad, offTopic: question ? step1.answers_question === false : false, checked: claims.length };
   }
@@ -589,4 +605,4 @@ Return JSON: {"supported": true or false, "detail": "the unsupported detail, if 
   }
 }
 
-module.exports = { Engine, AGENTS, TOOLS, WORKERS, pickProject, personOf, DEFAULT_TEAM };
+module.exports = { Engine, AGENTS, TOOLS, WORKERS, pickProject, personOf, DEFAULT_TEAM, makesClaims };

@@ -25,10 +25,14 @@ const DEFAULTS = {
     ollamaUrl: 'http://127.0.0.1:11434',
     theme: 'dark',
     models: {
-      chief: 'gpt-oss:20b', archivist: 'qwen2.5-coder:14b', linkedin: 'gpt-oss:20b',
-      facebook: 'gpt-oss:20b', social: 'gpt-oss:20b', leads: 'qwen2.5-coder:14b', scout: 'gpt-oss:20b'
+      // One model for every agent: on a 16 GB GPU a second big model cannot stay loaded next to gpt-oss:20b,
+      // so mixing models reloads the GPU in the middle of a meeting.
+      chief: 'gpt-oss:20b', archivist: 'gpt-oss:20b', linkedin: 'gpt-oss:20b',
+      facebook: 'gpt-oss:20b', social: 'gpt-oss:20b', leads: 'gpt-oss:20b', scout: 'gpt-oss:20b'
     },
     embedModel: 'nomic-embed-text',
+    numCtx: 8192,
+    modelProfile: 2,
     autonomy: { posts: 1, commentReplies: 1, dmReplies: 1, linkedinOutreach: 0 },
     autoRunHours: 0,
     // OpenAI-compatible model gateway (OmniRoute). Off by default: TeamX then talks to Ollama directly.
@@ -59,6 +63,12 @@ function loadStore() {
       autonomy: { ...DEFAULTS.settings.autonomy, ...((s.settings || {}).autonomy || {}) } } };
   } catch { store = JSON.parse(JSON.stringify(DEFAULTS)); }
   store.settings.autonomy.linkedinOutreach = 0; // LinkedIn forbids automation of personal profiles
+  // Profile 2 (16 GB GPU): agents that still use the old second model move to the main model, once.
+  if ((store.settings.modelProfile || 1) < 2) {
+    for (const k of Object.keys(store.settings.models)) if (store.settings.models[k] === 'qwen2.5-coder:14b') store.settings.models[k] = 'gpt-oss:20b';
+    store.settings.modelProfile = 2;
+  }
+  llm.tune({ numCtx: +store.settings.numCtx || 8192 });
 }
 function saveStore() {
   fs.mkdirSync(UD(), { recursive: true });
