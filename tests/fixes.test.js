@@ -145,3 +145,14 @@ test('16 GB GPU profile: one main model, fixed context, long keep-alive', () => 
   assert.ok(!/qwen2\.5-coder|qwen3-coder/.test(models), 'no second big model in the defaults');
   assert.match(src, /modelProfile: 2/);
 });
+
+test('Datix may share its own email and number, never anyone else\'s', () => {
+  const t = (text, co = companies.datix) => rules.check({ kind: 'Comment reply', platform: 'Facebook', text }, co).problems;
+  assert.deepStrictEqual(t('Email us at contact@datixai.com or WhatsApp 0340 8226347.'), []);
+  assert.deepStrictEqual(t('Call +92 340 8226347 any time.'), []);
+  assert.deepStrictEqual(t('WhatsApp 0092-340-8226347'), []);
+  assert.ok(t('Ask Sam at sam@gmail.com').length);
+  assert.ok(t('Call 0340 8226347 or 0300 1234567').length, 'another number next to ours is still caught');
+  assert.ok(t('WhatsApp 0340 8226347', companies.xactgen).length, 'XactGen cannot use the Datix number');
+  assert.match(companies.datix.profile, /contact@datixai\.com/);
+});

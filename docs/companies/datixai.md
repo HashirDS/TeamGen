@@ -50,3 +50,9 @@ Note: the page shows the model train post twice (two near-identical posts, one s
 
 ## Agent rule on reviews
 The same four Google reviews appear on both websites with only the company name changed. Agents must not quote reviews in posts or messages for either company until we confirm which reviews belong to which company.
+
+## Contact (confirmed 2026-11-30)
+- Email: contact@datixai.com
+- Phone and WhatsApp: +92 340 8226347 (0340 8226347 in Pakistan)
+
+Agents may give these to people who ask, and use them in sign-offs. The rules block every other email address and phone number in drafts.
