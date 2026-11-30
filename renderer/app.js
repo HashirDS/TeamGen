@@ -241,8 +241,8 @@ V.settings = () => {
     <div class="card"><h3>Phone access</h3>
       <p class="muted">Manage both companies from your phone: approve or edit drafts, see leads and activity, start a meeting, stop all agents. Works only over Tailscale: install Tailscale on the phone and sign in with the same account as this PC. Nobody on Wi-Fi or the internet can reach it.</p>
       <div class="row2"><label>Phone access<small id="remoteState">${esc(remoteText())}</small></label><select id="remoteOn"><option value="0" ${(state.remote || {}).enabled ? '' : 'selected'}>Off</option><option value="1" ${(state.remote || {}).enabled ? 'selected' : ''}>On</option></select></div>
-      <div class="row2"><label>Phone link<small>Contains a secret key. Send it only to your own phone, open it once, then delete the message.</small></label><button class="btn sm" id="remoteCopy" ${(state.remote || {}).running ? '' : 'disabled'}>Copy link</button></div>
-      <div class="row2"><label>New link<small>Makes every old link stop working, for example if a phone is lost</small></label><button class="btn sm danger" id="remoteNew" ${(state.remote || {}).enabled ? '' : 'disabled'}>New link</button></div>
+      <div class="row2"><label>Phone link for ${esc(co().name)}<small>Only shows ${esc(co().name)}. Contains a secret key: send it only to that company's owner, paste it once in the app, then delete the message.</small></label><button class="btn sm" id="remoteCopy" ${(state.remote || {}).running ? '' : 'disabled'}>Copy link</button></div>
+      <div class="row2"><label>New link for ${esc(co().name)}<small>Makes its old link stop working on every phone, for example if a phone is lost</small></label><button class="btn sm danger" id="remoteNew" ${(state.remote || {}).enabled ? '' : 'disabled'}>New link</button></div>
     </div>
   </div>`;
 };
@@ -373,9 +373,9 @@ document.addEventListener('click', async e => {
     case 'gwKeySave': { const k = $('#gwKey').value.trim(); state.store = await api.call('gateway:setKey', k); toast(k ? 'Key saved (encrypted)' : 'Key removed'); return render(); }
     case 'gwTest': { $('#gwState').textContent = 'Testing...'; try { const r = await api.call('gateway:test'); $('#gwState').textContent = `Connected: ${r.count} models, test reply "${r.reply}"`; } catch (err) { $('#gwState').textContent = 'Failed: ' + err.message; } return; }
     case 'clearDemo': await api.call('data:clearDemo', state.ws); toast('Demo data removed'); await load(); return render();
-    case 'remoteCopy': try { await navigator.clipboard.writeText(await api.call('remote:link')); toast('Phone link copied. Open it once on your phone.'); } catch (err) { toast(err.message); } return;
-    case 'remoteNew': if (!confirm('Make a new phone link? Every old link stops working.')) return;
-      try { state.remote = await api.call('remote:newKey'); toast('New link ready. Copy it to your phone.'); } catch (err) { toast(err.message); } return render();
+    case 'remoteCopy': try { await navigator.clipboard.writeText(await api.call('remote:link', state.ws)); toast('Phone link for ' + co().name + ' copied. Paste it into the TeamX Admin app on the owner phone.'); } catch (err) { toast(err.message); } return;
+    case 'remoteNew': if (!confirm('Make a new phone link for ' + co().name + '? Its old link stops working on every phone.')) return;
+      try { state.remote = await api.call('remote:newKey', state.ws); toast('New link ready. Copy it to your phone.'); } catch (err) { toast(err.message); } return render();
     case 'draftReply': return draftReply(t);
     case 'queueReply': { const m = D().inbox.find(x => x.id === state.inboxSel); const txt = $('#replyBox').value.trim(); if (!m || !txt) return toast('Write or draft a reply first');
       await api.call('draft:human', state.ws, { kind: m.type + ' reply', platform: m.platform, title: 'Reply to ' + m.from, text: txt, messageId: m.id, agent: m.platform === 'Facebook' ? 'facebook' : m.platform === 'LinkedIn' ? 'linkedin' : 'social' });

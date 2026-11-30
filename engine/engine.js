@@ -105,7 +105,16 @@ class Engine extends EventEmitter {
     const trim = v => typeof v === 'string' ? v.slice(0, 600) : v && typeof v === 'object' ? JSON.parse(JSON.stringify(v, (k, x) => typeof x === 'string' ? x.slice(0, 600) : x)) : v;
     try { this.audit.append(ws, actor, type, trim(data)); } catch {}
   }
-  model(agent) { return this.settings().models[agent]; }
+  // Per company: the owner of each company can turn its agents off and pick their model (phone or desktop).
+  // settings.agentsOff = { ws: [agent ids] }, settings.companyModels = { ws: { agent: model } }.
+  model(agent, ws) { const m = ((this.settings().companyModels || {})[ws] || {})[agent]; return m || this.settings().models[agent]; }
+  isOn(ws, agent) { return agent === 'chief' || !(((this.settings().agentsOff || {})[ws]) || []).includes(agent); }
+  agentList(ws) {
+    const st = this.status[ws] || {};
+    return Object.keys(AGENTS).map(id => ({ id, name: AGENTS[id].name, person: personOf(this.companies[ws], id), seat: AGENTS[id].seat,
+      job: AGENTS[id].job, model: this.model(id, ws), enabled: this.isOn(ws, id), locked: id === 'chief',
+      state: (st[id] || {}).state || 'idle', task: (st[id] || {}).task || '' }));
+  }
   checkPaused() { if (this.paused()) throw new Error('Stopped'); }
 
   setStatus(ws, agent, state, task) {
@@ -139,7 +148,7 @@ Rules: Never use em dash or en dash characters. Never mention prices, discounts,
 
   async ask(ws, agent, messages, json, tools) {
     this.checkPaused();
-    return this.chat({ url: this.url(), model: this.model(agent), messages: [{ role: 'system', content: this.system(ws, agent) }, ...messages], json, tools, gateway: this.gateway ? this.gateway() : null });
+    return this.chat({ url: this.url(), model: this.model(agent, ws), messages: [{ role: 'system', content: this.system(ws, agent) }, ...messages], json, tools, gateway: this.gateway ? this.gateway() : null });
   }
 
   context(ws) {
@@ -196,17 +205,17 @@ Rules: Never use em dash or en dash characters. Never mention prices, discounts,
 
   async plan(ws, goal) {
     const r = await this.ask(ws, 'chief', [{ role: 'user', content:
-`Plan this run for the team. Workers: ${WORKERS.map(a => `${a} (${AGENTS[a].job}${AGENTS[a].platforms.length ? '; platforms: ' + AGENTS[a].platforms.join(', ') : ''})`).join('; ')}.
+`Plan this run for the team. Workers: ${WORKERS.filter(a => this.isOn(ws, a)).map(a => `${a} (${AGENTS[a].job}${AGENTS[a].platforms.length ? '; platforms: ' + AGENTS[a].platforms.join(', ') : ''})`).join('; ')}.
 Only the platform agents (linkedin, facebook, social) can reply to messages or draft posts. The archivist cannot draft anything.
 Current state:
 ${this.context(ws)}
 ${goal ? 'Goal from the owner: ' + goal : 'No special goal: answer new inbox messages first, then keep each platform posting about 3 times a week, then grow leads.'}
 Return JSON: {"summary": "one sentence", "tasks": [{"agent": "worker id", "goal": "clear task in one or two sentences"}]}. Use 2 to 5 tasks, at most one per worker.` }], true);
     const seen = new Set();
-    const tasks = (Array.isArray(r.tasks) ? r.tasks : []).filter(t => t && WORKERS.includes(t.agent) && t.goal && !seen.has(t.agent) && seen.add(t.agent)).slice(0, 5);
+    const tasks = (Array.isArray(r.tasks) ? r.tasks : []).filter(t => t && WORKERS.includes(t.agent) && this.isOn(ws, t.agent) && t.goal && !seen.has(t.agent) && seen.add(t.agent)).slice(0, 5);
     // Guarantee in code: every platform with new messages gets its own agent, so nobody waits for a reply.
     const open = this.db.get(ws).inbox.filter(m => m.status === 'New');
-    for (const agent of ['facebook', 'social', 'linkedin']) {
+    for (const agent of ['facebook', 'social', 'linkedin'].filter(a => this.isOn(ws, a))) { // agents turned off are skipped
       const mine = open.filter(m => AGENTS[agent].platforms.includes(m.platform));
       if (!mine.length) continue;
       const t = tasks.find(x => x.agent === agent);
@@ -394,6 +403,7 @@ Call finish when done.` }];
 
   // Run one agent on one task (used by Find prospects), then the Chief reviews its drafts.
   async runTask(ws, agent, goal) {
+    if (!this.isOn(ws, agent)) throw new Error(`${AGENTS[agent].name} is turned off for ${this.companies[ws].name}. Turn it on in Team.`);
     if (this.busy) throw new Error('The team is already working. Wait for this run to finish.');
     this.busy = true;
     const run = { id: this.db.id('R'), started: new Date().toISOString(), goal, tasks: [], summary: `${AGENTS[agent].name}: ${goal}` };

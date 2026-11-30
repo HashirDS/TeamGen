@@ -7,7 +7,8 @@ const vm = require('vm');
 const llm = require('./engine/llm');
 const { DB } = require('./engine/db');
 const { Knowledge } = require('./engine/knowledge');
-const { Engine } = require('./engine/engine');
+const { Engine, AGENTS } = require('./engine/engine');
+const AGENT_IDS = Object.keys(AGENTS);
 const { Audit } = require('./engine/audit');
 const remote = require('./engine/remote');
 const COMPANIES = require('./engine/companies');
@@ -38,7 +39,7 @@ const DEFAULTS = {
     // OpenAI-compatible model gateway (OmniRoute). Off by default: TeamX then talks to Ollama directly.
     gateway: { enabled: false, url: 'http://localhost:20128/v1', routes: {}, keyEnc: '' },
     // Phone access over Tailscale only. Off by default; the secret key is stored encrypted by Windows.
-    remote: { enabled: false, port: 8790, keyEnc: '' },
+    remote: { enabled: false, port: 8790, keys: {} },
     keywords: {
       datix: 'computer vision, machine learning engineer, ai developer, raspberry pi, esp32, iot, embedded, llm, chatbot, object detection',
       xactgen: 'website developer, mobile app, data analysis, generative ai, chatbot, excel automation, thesis'
@@ -140,31 +141,58 @@ function startRun(ws, goal) {
   return true;
 }
 
-/* ---------- phone access (engine/remote.js) ---------- */
+/* ---------- phone access: TeamX Admin app (engine/remote.js, mobile/www) ---------- */
+// Each company has its own phone key, so Ahmed's phone only ever sees Datix AI and Ashir's only XactGen AI.
 let remoteServer = null, remoteError = '';
-function remoteKey() {
-  const r = store.settings.remote;
-  try { return r.keyEnc && safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(Buffer.from(r.keyEnc, 'base64')) : ''; } catch { return ''; }
+const remoteConf = () => { const r = store.settings.remote; r.keys = r.keys || {}; delete r.keyEnc; return r; };
+function remoteKey(ws) {
+  const enc = remoteConf().keys[ws];
+  try { return enc && safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(Buffer.from(enc, 'base64')) : ''; } catch { return ''; }
 }
-function setRemoteKey() {
+function setRemoteKey(ws) {
   if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows encryption is not available on this PC');
-  store.settings.remote.keyEnc = safeStorage.encryptString(remote.newKey()).toString('base64'); saveStore();
+  remoteConf().keys[ws] = safeStorage.encryptString(remote.newKey()).toString('base64'); saveStore();
+}
+// Models on the GPU PC, refreshed every minute, so the phone can only pick a model that really exists.
+let modelCache = [];
+async function refreshModels() {
+  try { const r = await fetch(store.settings.ollamaUrl + '/api/tags', { signal: AbortSignal.timeout(5000) }); if (r.ok) modelCache = ((await r.json()).models || []).map(m => m.name).filter(n => !/embed/i.test(n)).sort(); } catch {}
+}
+function setAgent(ws, id, { enabled, model }) {
+  if (!AGENT_IDS.includes(id)) throw new Error('Unknown agent');
+  const st = store.settings;
+  if (enabled !== undefined) {
+    if (id === 'chief' && !enabled) throw new Error('The Chief cannot be turned off');
+    const off = new Set((st.agentsOff = st.agentsOff || {})[ws] || []);
+    enabled ? off.delete(id) : off.add(id);
+    st.agentsOff[ws] = [...off];
+  }
+  if (model !== undefined) ((st.companyModels = st.companyModels || {})[ws] = st.companyModels[ws] || {})[id] = model;
+  saveStore(); engine.emit('changed', ws);
+}
+function setLead(ws, id, stage, note) {
+  const ok = db.update(ws, d => { const l = d.leads.find(x => x.id === id); if (!l) return false; if (stage) l.stage = stage; if (note) l.next = note; return true; });
+  if (!ok) throw new Error('Lead not found');
+  engine.activity(ws, 'leads', 'Lead updated from the phone' + (stage ? ': ' + stage : '') + '.');
 }
 async function stopRemote() { if (remoteServer) { const s = remoteServer; remoteServer = null; await s.close(); } }
 async function startRemote() {
   await stopRemote(); remoteError = '';
   if (!store.settings.remote.enabled) return;
-  if (!remoteKey()) setRemoteKey();
+  for (const w of WS) if (!remoteKey(w)) setRemoteKey(w);
+  refreshModels();
   try {
     remoteServer = await remote.start({
-      key: remoteKey, staticDir: path.join(APP_DIR, 'renderer'), companies: COMPANIES,
+      keys: () => Object.fromEntries(WS.map(w => [w, remoteKey(w)])), appDir: path.join(APP_DIR, 'mobile', 'www'), companies: COMPANIES,
       team: w => ({ chief: 'Ahmed', bizdev: 'Ashir', facebook: 'Asar', social: 'Seher', knowledge: 'Kashif', ...(COMPANIES[w].team || {}) }),
-      getData: w => ({ ...db.get(w) }), decide: (w, id, action, text) => engine.decide(w, id, action, text),
+      getData: w => db.get(w), decide: (w, id, action, text) => engine.decide(w, id, action, text), setLead,
+      agents: w => engine.agentList(w), setAgent, models: () => modelCache,
       run: (w, goal) => startRun(w, goal), setPaused, isPaused: () => !!store.paused, isBusy: () => engine.busy,
-      log: (type, data) => { for (const w of (data && WS.includes(data.ws) ? [data.ws] : WS)) audit.append(w, 'you (phone)', type, data || {}); }
+      log: (w, type, data) => { for (const x of (w ? [w] : WS)) audit.append(x, 'you (phone)', type, data || {}); }
     }, { port: +store.settings.remote.port || 8790 });
   } catch (err) { remoteError = err.code === 'EADDRINUSE' ? 'Port ' + store.settings.remote.port + ' is busy' : err.message; }
 }
+setInterval(() => { if (remoteServer) refreshModels(); }, 60e3);
 const remoteStatus = () => ({ enabled: !!store.settings.remote.enabled, running: !!remoteServer, url: remoteServer ? remoteServer.url : '', error: remoteError });
 handle('remote:status', () => remoteStatus());
 handle('remote:set', async on => {
@@ -172,11 +200,11 @@ handle('remote:set', async on => {
   for (const w of WS) audit.append(w, 'you', on ? 'remote.on' : 'remote.off', {});
   await startRemote(); return remoteStatus();
 });
-// The full link carries the key after "#", which browsers never send to the server or keep in its logs.
-handle('remote:link', () => { if (!remoteServer) throw new Error('Phone access is off'); return remoteServer.url + '#k=' + remoteKey(); });
-handle('remote:newKey', async () => {
-  setRemoteKey();
-  for (const w of WS) audit.append(w, 'you', 'remote.newKey', {});
+// The link carries the company's key after "#": browsers never send that part to a server or keep it in logs.
+handle('remote:link', ws => { if (!remoteServer) throw new Error('Phone access is off'); if (!WS.includes(ws)) throw new Error('Unknown company'); return remoteServer.url + '/m/#k=' + remoteKey(ws); });
+handle('remote:newKey', async ws => {
+  if (!WS.includes(ws)) throw new Error('Unknown company');
+  setRemoteKey(ws); audit.append(ws, 'you', 'remote.newKey', {});
   return remoteStatus();
 });
 handle('store:get', () => publicStore());
