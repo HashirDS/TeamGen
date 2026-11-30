@@ -327,7 +327,7 @@ document.addEventListener('scroll', e => { if (e.target.id === 'scroll') onScrol
 function bindSwipes() {
   document.querySelectorAll('.swipe').forEach(sw => {
     const card = sw.querySelector('.card'); let x0 = null, y0 = 0, dx = 0, locked = null;
-    card.addEventListener('pointerdown', e => { x0 = e.clientX; y0 = e.clientY; dx = 0; locked = null; });
+    card.addEventListener('pointerdown', e => { x0 = e.clientX; y0 = e.clientY; dx = 0; locked = null; try { card.setPointerCapture(e.pointerId); } catch {} });
     card.addEventListener('pointermove', e => {
       if (x0 == null) return;
       const mx = e.clientX - x0, my = e.clientY - y0;

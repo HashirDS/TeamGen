@@ -1,0 +1,8 @@
+{
+  "appId": "ai.datix.teamx.admin",
+  "appName": "TeamX Admin",
+  "webDir": "www",
+  "server": { "androidScheme": "https", "cleartext": true },
+  "android": { "backgroundColor": "#f2f2f7" },
+  "plugins": { "CapacitorHttp": { "enabled": true } }
+}

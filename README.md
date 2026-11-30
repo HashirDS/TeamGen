@@ -24,6 +24,10 @@ Run the team (button, or automatic every N hours)
 - Archivist: indexes allowed folders read-only (text, code, Markdown, HTML, CSV and more), embeddings with `nomic-embed-text`, incremental (unchanged files are not embedded again).
 - Why Node instead of a Python LangGraph sidecar: same pattern (supervisor, tools, saved state, human approval pause) without shipping a second runtime; LangGraph can still be added later if needed. Research: [docs/RESEARCH.md](docs/RESEARCH.md), GitHub survey: [docs/REPOS.md](docs/REPOS.md), company profiles: [docs/companies](docs/companies).
 
+## Phone app: TeamX Admin (Android)
+
+Each company's owner manages their own company from the **TeamX Admin** Android app (see [mobile/README.md](mobile/README.md)): Today, Approvals (swipe to approve or reject), Messages with drafted replies, Leads, Team (agents on or off, model per agent), stop all. Each company has its own link and key, so one owner never sees the other company.
+
 ## Phone access (manage both companies from anywhere)
 
 Settings, Phone access, On. TeamX then serves a small mobile page on this PC's **Tailscale address only** (port 8790), so it works from anywhere your phone has internet, and nobody on Wi-Fi or the internet can reach it.
@@ -181,6 +185,7 @@ Developed by Datix AI.
 ## Changelog
 
 ### 0.4.3 (2026-11-30)
+- TeamX Admin Android app (mobile/): Apple-style design, admin only, one company per sign-in; built with Capacitor 8 and tested on an Android 17 emulator (sign in, live data, swipe to approve)
 - XactGen AI contact details (xactgen@gmail.com, WhatsApp +92 304 9111104); each company may only use its own
 - Datix AI contact details in its profile (contact@datixai.com, WhatsApp +92 340 8226347); drafts may include the company's own email and number, every other email or number is still blocked
 - Phone API v2: one key per company (an owner never sees the other company), lead stages, agents on or off and models per company from the phone
