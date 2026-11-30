@@ -254,3 +254,21 @@ svg.links line{stroke:var(--accent2);stroke-width:2.5;stroke-dasharray:8 8;opaci
 .modal-box{background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:22px;width:560px;max-width:92vw}
 .modal-box h3{margin:0 0 12px}
 .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--bg3);border:1px solid var(--line);padding:10px 18px;border-radius:10px;z-index:40;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+/* contacts screen and import dialog */
+.modal{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:30px}
+.modal.hidden{display:none}
+.modal-box{background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:22px;max-width:1100px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.45)}
+.modal-box h3{margin:0 0 6px}.modal-box h4{margin:0 0 8px}
+.impgrid{display:grid;grid-template-columns:330px minmax(0,1fr);gap:20px;margin-top:12px}.impgrid>div{min-width:0}
+.maptbl td{padding:4px 6px;vertical-align:top}.maptbl select{width:180px}
+.sample{overflow:auto;max-height:240px;border-radius:10px}.sample td,.sample th{white-space:nowrap;font-size:12px}
+.cfilters{display:flex;gap:10px;margin-bottom:12px}
+.ctbl tr.crow{cursor:pointer}.ctbl tr.crow:hover td{background:var(--bg3)}.ctbl tr.crow.open td{background:var(--bg3)}
+.cdetail td{background:var(--bg3);padding:14px 16px !important}
+.cgrid{display:grid;grid-template-columns:1fr 1.2fr 1.2fr;gap:18px}.cgrid h4{margin:0 0 6px;font-size:13px}
+.msg{white-space:pre-wrap;font:inherit;font-size:13px;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 8px;max-height:220px;overflow:auto}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}.chip{border:1px solid var(--line);background:var(--bg2);border-radius:14px;padding:3px 10px;font-size:12px;cursor:pointer}.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.wa{color:var(--accent2);font-weight:600}.bad{color:var(--danger)}.small{font-size:12px}.warnt{color:var(--danger) !important}
+.pager{display:flex;gap:12px;align-items:center;justify-content:center;margin:12px 0}
+.st-Sent{border-color:var(--accent)}.st-Replied,.st-Interested{background:rgba(34,197,94,.15);border-color:var(--accent2)}.st-Opted-out,.st-Not-interested,.st-Wrong-number{opacity:.55}

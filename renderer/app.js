@@ -254,12 +254,122 @@ function remoteText() {
   return r.running ? 'On at ' + r.url : 'Off';
 }
 
+/* ---------- contacts: imported lists with tap-to-send (engine/importer.js) ---------- */
+const FIELD_LABEL = { name: 'Business name', person: 'Contact person', phone: 'Phone', whatsapp: 'WhatsApp', email: 'Email', website: 'Website', city: 'City', address: 'Address', category: 'Type of business', rating: 'Rating', reviews: 'Reviews', country: 'Country', notes: 'Notes' };
+const MULTI_FIELDS = ['phone', 'whatsapp', 'email'];
+state.cq = { q: '', channel: '', status: 'All', minScore: 0, page: 0 };
+state.copen = null;
+async function loadContacts() { state.cl = await api.call('contacts:list', state.ws, { ...state.cq, size: 50 }); }
+
+V.contacts = () => {
+  const cl = state.cl || { total: 0, rows: [], counts: { all: 0, whatsapp: 0, email: 0, new: 0, sentToday: 0 }, imports: [], statuses: [] };
+  const c = cl.counts, q = state.cq, pages = Math.max(1, Math.ceil(cl.total / 50));
+  const opt = (v, cur, label) => `<option value="${esc(v)}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(label || v)}</option>`;
+  const row = x => {
+    const open = state.copen === x.id;
+    return `<tr class="crow ${open ? 'open' : ''}" data-copen="${x.id}">
+      <td><b>${esc(x.name)}</b>${x.person ? `<br><span class="muted">${esc(x.person)}</span>` : ''}</td>
+      <td>${esc(x.category || '')}<br><span class="muted">${esc(x.city || '')}</span></td>
+      <td>${x.whatsapp ? `<span class="wa">${esc(x.whatsappPretty || x.whatsapp)}</span>${x.whatsappSure ? '' : '<br><small class="muted">check it is on WhatsApp</small>'}` : x.phone ? `<span class="muted">${esc(x.phone)} (landline)</span>` : '<span class="muted">-</span>'}</td>
+      <td>${x.email ? esc(x.email) : '<span class="muted">-</span>'}${x.mx === false ? '<br><small class="bad">domain has no mail server</small>' : ''}</td>
+      <td title="${esc((x.why || []).join(', '))}"><div class="score"><i><s style="width:${x.score}%"></s></i>${x.score}</div></td>
+      <td><span class="stage st-${esc(x.status.replace(/\s+/g, '-'))}">${esc(x.status)}</span></td></tr>
+      ${open ? `<tr class="cdetail"><td colspan="6"><div class="cgrid">
+        <div><h4>Why this score</h4><p class="muted">${esc((x.why || []).join(' · ') || '-')}</p>
+          ${x.website ? `<p><a class="lnk" data-href="${esc(x.website)}">${esc(x.website)}</a></p>` : ''}${x.address ? `<p class="muted">${esc(x.address)}</p>` : ''}${x.notes ? `<p class="muted">${esc(x.notes)}</p>` : ''}
+          <h4>Status</h4><div class="chips">${cl.statuses.map(s => `<button class="chip ${x.status === s ? 'on' : ''}" data-cmark="${x.id}|${esc(s)}">${esc(s)}</button>`).join('')}</div>
+          <p class="muted small">Replied or Interested adds them to Leads. Opted out, Not interested and Wrong number are never contacted again.</p></div>
+        ${x.whatsapp ? `<div><h4>WhatsApp message</h4><pre class="msg">${esc(x.waText)}</pre>
+          <div class="acts"><button class="btn ok" data-cwa="${x.id}">Open in WhatsApp</button><button class="btn" data-ccopy="${x.id}|wa">Copy</button>${x.status === 'New' ? `<button class="btn" data-cmark="${x.id}|Sent">Mark sent</button>` : ''}</div></div>` : ''}
+        ${x.email ? `<div><h4>Email</h4><p class="small"><b>${esc(x.mail.subject)}</b></p><pre class="msg">${esc(x.mail.body)}</pre>
+          <div class="acts"><button class="btn ok" data-cmail="${x.id}">Open in email</button><button class="btn" data-ccopy="${x.id}|mail">Copy</button>${x.status === 'New' && !x.whatsapp ? `<button class="btn" data-cmark="${x.id}|Sent">Mark sent</button>` : ''}</div></div>` : ''}
+      </div></td></tr>` : ''}`;
+  };
+  return `<div class="vh">${av('leads')}<div><h2>Contacts</h2><p>Import lists from your scraper (CSV, Excel or JSON, any columns). TeamX cleans them, fills gaps, removes duplicates, scores every contact and writes a first message. You press send yourself.</p></div><div class="spacer"></div>
+    <button class="btn" data-cexport="whatsapp">Export WhatsApp list</button><button class="btn" data-cexport="email">Export email list</button><button class="btn primary" id="contactsImport">Import file</button></div>
+  <div class="kpis">
+    <div class="kpi"><small>Contacts</small><b>${c.all}</b><span class="trend">${c.new} not contacted yet</span></div>
+    <div class="kpi"><small>With WhatsApp</small><b>${c.whatsapp}</b><span class="trend">Mobile numbers only</span></div>
+    <div class="kpi"><small>With email</small><b>${c.email}</b><span class="trend">Checked for typos and fakes</span></div>
+    <div class="kpi"><small>Sent today</small><b>${c.sentToday}</b><span class="trend ${c.sentToday > 50 ? 'warnt' : ''}">${c.sentToday > 50 ? 'Slow down: over 50 a day risks a WhatsApp ban' : 'Keep it under about 50 a day per number'}</span></div>
+  </div>
+  <div class="cfilters"><input id="cQ" placeholder="Search name, city, type, number or email" value="${esc(q.q)}" style="flex:1">
+    <select id="cChannel">${opt('', q.channel, 'All channels')}${opt('whatsapp', q.channel, 'Has WhatsApp')}${opt('email', q.channel, 'Has email')}</select>
+    <select id="cStatus">${opt('All', q.status, 'Any status')}${cl.statuses.map(s => opt(s, q.status)).join('')}</select>
+    <select id="cMin">${[0, 40, 60, 80].map(n => opt(n, q.minScore, n ? 'Score ' + n + '+' : 'Any score')).join('')}</select></div>
+  ${cl.total ? `<table class="tbl ctbl"><thead><tr><th>Business</th><th>Type and city</th><th>WhatsApp</th><th>Email</th><th>Score</th><th>Status</th></tr></thead><tbody>${cl.rows.map(row).join('')}</tbody></table>
+    <div class="pager"><button class="btn sm" data-cpage="${q.page - 1}" ${q.page <= 0 ? 'disabled' : ''}>Previous</button><span class="muted">Page ${q.page + 1} of ${pages} · ${cl.total} contacts</span><button class="btn sm" data-cpage="${q.page + 1}" ${q.page + 1 >= pages ? 'disabled' : ''}>Next</button></div>`
+    : `<div class="empty">${c.all ? 'No contacts match these filters.' : 'No contacts yet. Press <b>Import file</b> and choose a CSV, Excel or JSON file from your scraper.'}</div>`}
+  ${cl.imports.length ? `<p class="muted small">Last imports: ${cl.imports.map(i => `${esc(i.file)} (${i.stats.added} new, ${i.stats.updated} updated, ${i.stats.mergedInFile} duplicates merged, ${i.stats.noContact} without contact${i.stats.otherCompany ? ', ' + i.stats.otherCompany + ' belong to the other company' : ''})`).join(' · ')}</p>` : ''}
+  <p class="muted small">WhatsApp: messages open in WhatsApp for a person to send. Sending hundreds of automatic messages to people who never wrote to you gets numbers banned, so TeamX never sends them by itself.</p>`;
+};
+
+function showModal(html) { $('#modalBox').innerHTML = html; $('#modal').classList.remove('hidden'); }
+function hideModal() { $('#modal').classList.add('hidden'); $('#modalBox').innerHTML = ''; }
+function importModal(p) {
+  const sel = f => {
+    const cur = p.mapping[f], multi = MULTI_FIELDS.includes(f);
+    const isSel = i => multi ? (cur || []).includes(i) : cur === i;
+    return `<tr><td><b>${FIELD_LABEL[f]}</b>${p.confidence[f] != null && p.confidence[f] < .5 ? ' <span class="tag">check</span>' : ''}</td>
+      <td><select data-map="${f}" ${multi ? 'multiple size="3"' : ''}>${multi ? '' : '<option value="">(none)</option>'}${p.headers.map((h, i) => `<option value="${i}" ${isSel(i) ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select></td></tr>`;
+  };
+  showModal(`<h3>Import ${esc(p.name)}</h3><p class="muted">${p.rowCount} rows. TeamX guessed what each column is: check it, then import. Phone, WhatsApp and Email can use several columns (Ctrl + click).</p>
+    <div class="impgrid"><table class="maptbl">${p.fields.map(sel).join('')}</table>
+    <div><h4>First rows</h4><div class="sample"><table class="tbl"><thead><tr>${p.headers.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${p.sample.map(r => `<tr>${r.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+      <div class="row2" style="margin-top:12px"><label>Country code for local numbers<small>92 for Pakistan: 0300... becomes +92 300...</small></label><input id="impCc" value="92" style="width:70px"></div>
+      <div class="row2"><label>Check email domains<small>Looks up each domain's mail server (needs internet, takes a little longer)</small></label><input type="checkbox" id="impMx"></div></div></div>
+    <div class="acts" style="justify-content:flex-end;margin-top:14px"><button class="btn" id="impCancel">Cancel</button><button class="btn primary" id="impGo">Import into ${esc(co().name)}</button></div>`);
+}
+async function contactsAction(t) {
+  if (t.id === 'contactsImport') {
+    try { const p = await api.call('contacts:pick'); if (p) { state.importPrev = p; importModal(p); } } catch (err) { toast(err.message); }
+    return true;
+  }
+  if (t.id === 'impCancel') { hideModal(); return true; }
+  if (t.id === 'impGo') {
+    const mapping = {};
+    document.querySelectorAll('[data-map]').forEach(s => {
+      const f = s.dataset.map;
+      if (MULTI_FIELDS.includes(f)) { const v = [...s.selectedOptions].map(o => +o.value); if (v.length) mapping[f] = v; }
+      else if (s.value !== '') mapping[f] = +s.value;
+    });
+    t.disabled = true; t.textContent = 'Importing...';
+    try {
+      const r = await api.call('contacts:import', state.ws, mapping, { cc: $('#impCc').value.trim(), checkMx: $('#impMx').checked });
+      hideModal(); toast(`${r.added} new contacts (${r.whatsapp} WhatsApp, ${r.email} email), ${r.updated} updated, ${r.mergedInFile} duplicates merged`);
+      state.cq.page = 0; await loadContacts(); render();
+    } catch (err) { toast(err.message); t.disabled = false; t.textContent = 'Import'; }
+    return true;
+  }
+  if (t.dataset.copen && !t.closest('.cdetail')) { state.copen = state.copen === t.dataset.copen ? null : t.dataset.copen; render(); return true; }
+  if (t.dataset.cpage != null) { state.cq.page = +t.dataset.cpage; state.copen = null; await loadContacts(); render(); return true; }
+  if (t.dataset.cexport) { try { const r = await api.call('contacts:export', state.ws, t.dataset.cexport); if (r) toast(`Saved ${r.count} contacts to ${r.file}`); } catch (err) { toast(err.message); } return true; }
+  const find = id => (state.cl.rows || []).find(x => x.id === id);
+  if (t.dataset.cwa || t.dataset.cmail) {
+    const id = t.dataset.cwa || t.dataset.cmail;
+    try { await api.call('contacts:open', state.ws, id, t.dataset.cwa ? 'whatsapp' : 'email'); toast('Opened. Press send there, then mark it sent here.'); } catch (err) { toast(err.message); }
+    return true;
+  }
+  if (t.dataset.ccopy) {
+    const [id, kind] = t.dataset.ccopy.split('|'), x = find(id);
+    try { await navigator.clipboard.writeText(kind === 'wa' ? x.waText : x.mail.subject + '\n\n' + x.mail.body); toast('Copied'); } catch { toast('Could not copy'); }
+    return true;
+  }
+  if (t.dataset.cmark) {
+    const [id, status] = t.dataset.cmark.split('|');
+    try { await api.call('contacts:mark', state.ws, id, status); toast(status === 'Interested' || status === 'Replied' ? 'Marked ' + status + ' and added to Leads' : 'Marked ' + status); await loadContacts(); await load(); render(); } catch (err) { toast(err.message); }
+    return true;
+  }
+  return false;
+}
+
 /* ---------- render and events ---------- */
 function counts() {
   const set = (id, n) => { $(id).textContent = n || ''; };
   set('#navApprovals', D().approvals.filter(open).length);
   set('#navLeads', D().leads.filter(l => l.stage === 'New').length);
   set('#navInbox', D().inbox.filter(m => m.status === 'New').length);
+  set('#navContacts', (D().contactCount || {}).new);
 }
 function render() {
   const keep = { goal: $('#goalIn') && $('#goalIn').value, reply: $('#replyBox') && $('#replyBox').value, chat: $('#chatIn') && $('#chatIn').value, focus: document.activeElement && document.activeElement.id };
@@ -292,6 +402,7 @@ window.addEventListener('resize', drawLinks);
 async function go(v) {
   state.view = v; await load();
   if (v === 'audit') state.audit = await api.call('audit:get', state.ws);
+  if (v === 'contacts') await loadContacts();
   if (v === 'settings') state.remote = await api.call('remote:status').catch(() => null);
   render();
 }
@@ -335,10 +446,11 @@ async function runTeam(goal) {
 }
 
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-view],[data-ws],[data-agent],[data-person],[data-dismiss],[data-copy],[data-href],[data-sug],[data-act],[data-stage],[data-msg],[data-lv],[data-rmf],button');
+  const t = e.target.closest('[data-view],[data-ws],[data-agent],[data-person],[data-dismiss],[data-copy],[data-href],[data-sug],[data-act],[data-stage],[data-msg],[data-lv],[data-rmf],[data-copen],[data-cmark],[data-ccopy],[data-cwa],[data-cmail],[data-cexport],[data-cpage],button');
   if (!t || t.disabled) return;
   if (t.dataset.view) return go(t.dataset.view);
-  if (t.dataset.ws) { state.ws = t.dataset.ws; state.inboxSel = null; await save({ workspace: state.ws }); await load(); return render(); }
+  if (await contactsAction(t)) return;
+  if (t.dataset.ws) { state.ws = t.dataset.ws; state.inboxSel = null; state.copen = null; state.cq.page = 0; await save({ workspace: state.ws }); await load(); if (state.view === 'contacts') await loadContacts(); return render(); }
   if (t.dataset.agent) return go('approvals');
   if (t.dataset.person) return go(people().find(p => p.id === t.dataset.person).view);
   if (t.dataset.dismiss) { await api.call('prospect:dismiss', state.ws, t.dataset.dismiss); await load(); return render(); }
@@ -389,6 +501,7 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('change', async e => {
   const t = e.target;
+  if (['cQ', 'cChannel', 'cStatus', 'cMin'].includes(t.id)) { state.cq = { q: $('#cQ').value, channel: $('#cChannel').value, status: $('#cStatus').value, minScore: +$('#cMin').value, page: 0 }; state.copen = null; await loadContacts(); return render(); }
   if (t.dataset.model) { await save({ settings: { models: { ...state.store.settings.models, [t.dataset.model]: t.value } } }); toast('Model saved'); }
   if (t.id === 'gwOn' || t.id === 'gwUrl') { await save({ settings: { gateway: { ...state.store.settings.gateway, enabled: $('#gwOn').value === '1', url: $('#gwUrl').value.trim() } } }); toast('Gateway settings saved'); }
   if (t.id === 'embedSel') { await save({ settings: { embedModel: t.value } }); toast('Embedding model saved. Index again to use it.'); }

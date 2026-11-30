@@ -24,6 +24,17 @@ Run the team (button, or automatic every N hours)
 - Archivist: indexes allowed folders read-only (text, code, Markdown, HTML, CSV and more), embeddings with `nomic-embed-text`, incremental (unchanged files are not embedded again).
 - Why Node instead of a Python LangGraph sidecar: same pattern (supervisor, tools, saved state, human approval pause) without shipping a second runtime; LangGraph can still be added later if needed. Research: [docs/RESEARCH.md](docs/RESEARCH.md), GitHub survey: [docs/REPOS.md](docs/REPOS.md), company profiles: [docs/companies](docs/companies).
 
+## Contacts: import scraped lists (no AI cost)
+
+Contacts, Import file: any CSV, Excel (.xlsx) or JSON from your scraper, any column names (English or Urdu) or none at all. TeamX guesses each column and shows it for you to check, then:
+- cleans phones to +92 form and tells mobiles (WhatsApp) from landlines; fixes email typos (gmial.com) and drops fake or throwaway addresses
+- fills gaps: no business name? taken from the website or email domain; job titles are never used as names
+- merges duplicates in the file, updates contacts you already have, and leaves out anyone the other company already has (lead split)
+- scores every contact 0 to 100 with reasons, and writes a short WhatsApp message and an email per business type, signed by the company, with an opt-out line
+- **you send**: Open in WhatsApp or Open in email opens the ready message for a person to press send; mark Sent, Replied, Interested (becomes a lead), Not interested, Opted out or Wrong number. Export WhatsApp or email lists to CSV
+
+Plain code only: 5,000 rows import in under a second with no model calls. Nothing is sent automatically, because bulk messages to people who never wrote to you get WhatsApp numbers banned. Code: `engine/importer.js`.
+
 ## Phone app: TeamX Admin (Android)
 
 Each company's owner manages their own company from the **TeamX Admin** Android app (see [mobile/README.md](mobile/README.md)): Today, Approvals (swipe to approve or reject), Messages with drafted replies, Leads, Team (agents on or off, model per agent), stop all. Each company has its own link and key, so one owner never sees the other company.
@@ -185,13 +196,14 @@ Developed by Datix AI.
 ## Changelog
 
 ### 0.4.3 (2026-11-30)
+- Contacts: import any scraper file (CSV, Excel, JSON; any columns), clean phones and emails, fill gaps, merge duplicates, score, ready WhatsApp and email messages that a person sends, export lists; interested contacts become leads
 - TeamX Admin Android app (mobile/): Apple-style design, admin only, one company per sign-in; built with Capacitor 8 and tested on an Android 17 emulator (sign in, live data, swipe to approve)
 - XactGen AI contact details (xactgen@gmail.com, WhatsApp +92 304 9111104); each company may only use its own
 - Datix AI contact details in its profile (contact@datixai.com, WhatsApp +92 340 8226347); drafts may include the company's own email and number, every other email or number is still blocked
 - Phone API v2: one key per company (an owner never sees the other company), lead stages, agents on or off and models per company from the phone
 - Tuned for one 16 GB GPU: every agent uses gpt-oss:20b (12.7 GB, all on the GPU), so no model reloads in the middle of a meeting; existing settings move over once. Fixed 8K context and a 30 minute keep-alive
 - Fewer model calls: drafts that make no claim about our work skip the fact check; all claims of a draft are checked in one call instead of one call each
-- 33 automated tests
+- 43 automated tests
 
 ### 0.4.2 (2026-11-27)
 - Phone access: manage both companies from a phone over Tailscale (approve, edit, reject, leads, activity, start a meeting, stop all), off by default, secret key, audit logged

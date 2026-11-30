@@ -10,6 +10,7 @@ const { Knowledge } = require('./engine/knowledge');
 const { Engine, AGENTS } = require('./engine/engine');
 const AGENT_IDS = Object.keys(AGENTS);
 const { Audit } = require('./engine/audit');
+const importer = require('./engine/importer');
 const remote = require('./engine/remote');
 const COMPANIES = require('./engine/companies');
 
@@ -50,7 +51,7 @@ const DEFAULTS = {
   workspace: 'datix'
 };
 let store = JSON.parse(JSON.stringify(DEFAULTS));
-let win = null, db = null, knowledge = null, engine = null, audit = null;
+let win = null, db = null, knowledge = null, engine = null, audit = null, contacts = null;
 const streams = new Map();
 
 function loadStore() {
@@ -86,6 +87,7 @@ const send = (ch, data) => { if (win && !win.isDestroyed()) win.webContents.send
 
 function startEngine() {
   db = new DB(path.join(UD(), 'data'));
+  contacts = new importer.ContactStore(path.join(UD(), 'data'));
   audit = new Audit(path.join(UD(), 'audit'));
   const box = { window: {} };
   try { vm.runInNewContext(fs.readFileSync(path.join(APP_DIR, 'renderer', 'data.js'), 'utf8'), box); } catch {}
@@ -222,7 +224,7 @@ handle('store:set', patch => {
   return publicStore();
 });
 
-handle('data:get', ws => ({ ...db.get(ws), status: (engine.status[ws] || {}), busy: engine.busy, knowledge: knowledge.stats() }));
+handle('data:get', ws => { const cs = contacts.get(ws).contacts; return { ...db.get(ws), status: (engine.status[ws] || {}), busy: engine.busy, knowledge: knowledge.stats(), contactCount: { total: cs.length, new: cs.filter(c => c.status === 'New').length } }; });
 handle('data:clearDemo', ws => { db.clearDemo(ws); return true; });
 handle('team:run', (ws, goal) => startRun(ws, goal));
 const scoutGoal = (ws, kw) => `Find new prospects for ${COMPANIES[ws].name}. Search 2 or 3 different sources (hn first, then remoteok, remotive, arbeitnow), one short phrase per search (for example "computer vision"), using words from: ${kw}. A good prospect is a company that needs work we do (they are hiring for it or seeking a freelancer). Then, for the 3 best results, call write_brief with a fit score, a brief and a short personal note offering our team as an outside partner. Call dismiss_prospect for clear non-fits (big tech, internships, unrelated roles). Do not finish before writing at least 2 briefs.`;
@@ -321,6 +323,102 @@ handle('ai:chat', async ({ id, model, messages }) => {
   return full;
 });
 handle('ai:stop', id => { const c = streams.get(id); if (c) c.abort(); return true; });
+
+/* ---------- contacts: import scraped lists (engine/importer.js). Plain code, no model calls. ---------- */
+// The file path only ever comes from the open dialog here, never from the window.
+let pendingImport = null;
+const todayStr = () => new Date().toISOString().slice(0, 10);
+const SKIP_SEND = new Set(['Opted out', 'Not interested', 'Wrong number']);
+function contactView(ws, c) {
+  const co = COMPANIES[ws];
+  return { ...c, waLink: importer.waLink(c, co), mailLink: importer.mailLink(c, co),
+    waText: c.whatsapp ? importer.message(c, co, 'whatsapp').body : '', mail: c.email ? importer.message(c, co, 'email') : null };
+}
+handle('contacts:pick', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Import contacts', properties: ['openFile'], filters: [{ name: 'Contact lists', extensions: ['csv', 'xlsx', 'tsv', 'txt', 'json'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const file = r.filePaths[0];
+  if (fs.statSync(file).size > 50 * 1024 * 1024) throw new Error('This file is over 50 MB. Split it into smaller files.');
+  const { headers, rows } = importer.readTable(fs.readFileSync(file), file);
+  const det = importer.detectColumns(headers, rows);
+  pendingImport = { file, headers, rows };
+  return { name: path.basename(file), headers, sample: rows.slice(0, 6), rowCount: rows.length, ...det, fields: importer.FIELDS };
+});
+handle('contacts:import', async (ws, mapping, opts = {}) => {
+  if (!pendingImport) throw new Error('Choose a file first');
+  if (!WS.includes(ws)) throw new Error('Unknown company');
+  const { file, headers, rows } = pendingImport;
+  const store = contacts.get(ws);
+  const others = new Set(); for (const w of WS) if (w !== ws) contacts.keys(w).forEach(k => others.add(k));
+  const r = importer.importRows(headers, rows, mapping || {}, { cc: opts.cc || '92', existing: store.contacts, othersKeys: others });
+  const at = new Date().toISOString(), batch = db.id('I');
+  r.added.forEach(c => Object.assign(c, { id: db.id('C'), status: 'New', importedAt: at, batch }));
+  if (opts.checkMx) { const mx = await importer.checkMx(r.added); r.stats.mxBad = mx.bad; }
+  store.contacts = [...r.added, ...store.contacts];
+  store.imports.unshift({ id: batch, file: path.basename(file), at, stats: r.stats });
+  store.imports.length = Math.min(store.imports.length, 100);
+  contacts.save(ws); pendingImport = null;
+  audit.append(ws, 'you', 'contacts.import', { file: path.basename(file), ...r.stats });
+  engine.activity(ws, 'leads', 'Imported ' + r.stats.added + ' new contacts from ' + path.basename(file) + ' (' + r.stats.whatsapp + ' with WhatsApp, ' + r.stats.email + ' with email).');
+  return r.stats;
+});
+handle('contacts:list', (ws, q = {}) => {
+  const all = contacts.get(ws).contacts;
+  const text = String(q.q || '').toLowerCase().trim();
+  let list = all.filter(c =>
+    (!q.channel || (q.channel === 'whatsapp' ? !!c.whatsapp : q.channel === 'email' ? !!c.email : true)) &&
+    (!q.status || q.status === 'All' || c.status === q.status) &&
+    (!q.minScore || c.score >= +q.minScore) &&
+    (!text || [c.name, c.person, c.city, c.category, c.email, c.whatsapp, c.phone].join(' ').toLowerCase().includes(text)));
+  list = list.sort((a, b) => (b.score - a.score) || (a.name > b.name ? 1 : -1));
+  const size = Math.min(200, +q.size || 50), page = Math.max(0, +q.page || 0);
+  return {
+    total: list.length, rows: list.slice(page * size, page * size + size).map(c => contactView(ws, c)),
+    counts: { all: all.length, whatsapp: all.filter(c => c.whatsapp).length, email: all.filter(c => c.email).length, new: all.filter(c => c.status === 'New').length,
+      sentToday: all.filter(c => (c.sentAt || '').startsWith(todayStr())).length },
+    imports: contacts.get(ws).imports.slice(0, 5), statuses: importer.STATUSES
+  };
+});
+handle('contacts:mark', (ws, id, status) => {
+  if (!importer.STATUSES.includes(status)) throw new Error('Unknown status');
+  const c = contacts.get(ws).contacts.find(x => x.id === id);
+  if (!c) throw new Error('Contact not found');
+  c.status = status;
+  if (status === 'Sent' && !c.sentAt) c.sentAt = new Date().toISOString();
+  contacts.save(ws);
+  // People who reply or are interested become leads, so the Lead Desk and the phone app see them.
+  if (status === 'Interested' || status === 'Replied') db.update(ws, d => {
+    if (d.leads.some(l => l.contactId === c.id)) return;
+    d.leads.unshift({ id: db.id('L'), name: c.firstName ? c.person : c.name, org: c.name, platform: c.whatsapp ? 'WhatsApp' : 'Email', need: c.category || 'Replied to our first message',
+      why: (c.why || []).join(', '), score: c.score, stage: status === 'Interested' ? 'Meeting' : 'Replied', next: 'Reply and qualify', owner: 'leads', contactId: c.id, at: new Date().toISOString() });
+  });
+  engine.emit('changed', ws);
+  return contactView(ws, c);
+});
+// Opens WhatsApp or the email app with the message ready. A person presses send: nothing is sent automatically.
+handle('contacts:open', (ws, id, channel) => {
+  const c = contacts.get(ws).contacts.find(x => x.id === id);
+  if (!c) throw new Error('Contact not found');
+  if (SKIP_SEND.has(c.status)) throw new Error('This contact is marked "' + c.status + '". Do not contact them.');
+  const link = channel === 'email' ? importer.mailLink(c, COMPANIES[ws]) : importer.waLink(c, COMPANIES[ws]);
+  if (!link) throw new Error(channel === 'email' ? 'No email address' : 'No WhatsApp number');
+  shell.openExternal(link);
+  return true;
+});
+handle('contacts:export', async (ws, kind) => {
+  const co = COMPANIES[ws];
+  const list = contacts.get(ws).contacts.filter(c => c.status === 'New' && (kind === 'email' ? c.email : c.whatsapp)).sort((a, b) => b.score - a.score);
+  if (!list.length) throw new Error('Nobody to export: no new contacts with ' + (kind === 'email' ? 'an email' : 'a WhatsApp number'));
+  const r = await dialog.showSaveDialog(win, { title: 'Save list', defaultPath: co.name.replace(/\s+/g, '-') + '-' + kind + '-' + todayStr() + '.csv', filters: [{ name: 'CSV', extensions: ['csv'] }] });
+  if (r.canceled || !r.filePath) return null;
+  const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const lines = kind === 'email'
+    ? [['Business', 'Contact', 'Email', 'City', 'Score', 'Subject', 'Message'].map(q).join(','), ...list.map(c => { const m = importer.message(c, co, 'email'); return [c.name, c.person, c.email, c.city, c.score, m.subject, m.body].map(q).join(','); })]
+    : [['Business', 'Contact', 'WhatsApp', 'City', 'Score', 'Open in WhatsApp', 'Message'].map(q).join(','), ...list.map(c => [c.name, c.person, c.whatsappPretty || c.whatsapp, c.city, c.score, importer.waLink(c, co), importer.message(c, co, 'whatsapp').body].map(q).join(','))];
+  fs.writeFileSync(r.filePath, '﻿' + lines.join('\r\n'));
+  audit.append(ws, 'you', 'contacts.export', { kind, count: list.length });
+  return { count: list.length, file: path.basename(r.filePath) };
+});
 
 handle('folder:pick', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
