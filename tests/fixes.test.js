@@ -8,6 +8,7 @@ const { DB } = require('../engine/db');
 const { Engine, pickProject } = require('../engine/engine');
 const { relevance, strip } = require('../engine/sources');
 const companies = require('../engine/companies');
+const rules = require('../engine/rules');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'teamx-'));
 // Same parsing as main.js: only "- " lines, bold markers removed.
